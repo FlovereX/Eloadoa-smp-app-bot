@@ -23,6 +23,7 @@ const {
   SMP_BOT_CHANNEL_ID,
   SMP_BOT_GUILD_ID,
   SMP_BOT_STAFF_ROLE_ID,
+  SMP_SERVER_IP,
 } = process.env;
 
 if (!DISCORD_BOT_TOKEN || !SMP_BOT_CHANNEL_ID || !SMP_BOT_GUILD_ID) {
@@ -124,17 +125,18 @@ async function pollForNewApplications() {
   }
 }
 
-/** Best-effort lookup of a guild member by their Discord username. */
+/**
+ * Best-effort lookup of a guild member by their Discord username.
+ * Only returns an exact (case-insensitive) username match — never falls back
+ * to an arbitrary result, since this member gets DM'd sensitive info
+ * (acceptance status + server IP).
+ */
 async function findMemberByUsername(guild, discordUsername) {
   const cleaned = discordUsername.trim().replace(/^@/, "");
   if (!cleaned) return null;
   try {
     const results = await guild.members.fetch({ query: cleaned, limit: 5 });
-    return (
-      results.find((m) => m.user.username.toLowerCase() === cleaned.toLowerCase()) ??
-      results.first() ??
-      null
-    );
+    return results.find((m) => m.user.username.toLowerCase() === cleaned.toLowerCase()) ?? null;
   } catch (error) {
     console.error("Member lookup failed:", error);
     return null;
@@ -183,7 +185,7 @@ client.on("interactionCreate", async (interaction) => {
     if (member) {
       const dmMessage =
         status === "accepted"
-          ? "Your Eloadoa SMP application has been **accepted**! You'll receive the server connection details shortly. Welcome aboard!"
+          ? `Your Eloadoa SMP application has been **accepted** and you've already been whitelisted! Server IP: \`${SMP_SERVER_IP || "TBA"}\`. Welcome aboard!`
           : "Thanks for applying to Eloadoa SMP. Unfortunately your application was **not accepted** at this time.";
       try {
         await member.send(dmMessage);
@@ -192,7 +194,7 @@ client.on("interactionCreate", async (interaction) => {
         dmStatus = "failed (their DMs may be closed)";
       }
     } else {
-      dmStatus = "user not found in this server";
+      dmStatus = "no exact username match found in this server";
     }
   }
 

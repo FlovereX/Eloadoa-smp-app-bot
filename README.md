@@ -42,6 +42,8 @@ with outbound internet access). It never needs an inbound/public port.
    - `SMP_BOT_CHANNEL_ID` — the channel where applications should be posted
    - `SMP_BOT_STAFF_ROLE_ID` — (optional) role ID allowed to click
      Accept/Deny; leave blank to allow anyone with "Manage Server"
+   - `SMP_SERVER_IP` — the server address sent to applicants in their
+     acceptance DM, letting them know they've already been whitelisted
    - `SMP_SITE_BASE_URL` — defaults to `https://floverex.dev`
    - `SMP_BOT_API_KEY` — must exactly match `SMP_BOT_API_KEY` in the
      website's `.env.local` (and in Vercel's env vars for production)
