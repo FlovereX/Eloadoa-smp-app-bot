@@ -22,11 +22,13 @@ export async function fetchPendingApplications() {
 }
 
 /** Update an application's status (accepted/denied) on the website. */
-export async function updateApplicationStatus(id, status) {
+export async function updateApplicationStatus(id, status, denyReason) {
   const res = await fetch(`${SITE_BASE_URL}/api/smp-applications`, {
     method: "PUT",
     headers: authHeaders(),
-    body: JSON.stringify({ id, status }),
+    body: JSON.stringify(
+      denyReason !== undefined ? { id, status, denyReason } : { id, status }
+    ),
   });
   if (!res.ok) throw new Error(`Failed to update application: ${res.status}`);
   return res.json();

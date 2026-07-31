@@ -10,6 +10,9 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   PermissionsBitField,
 } from "discord.js";
 import { fetchPendingApplications, updateApplicationStatus } from "./site-api.js";
@@ -58,11 +61,17 @@ const client = new Client({
 });
 
 function buildApplicationEmbed(application) {
+  const editionLabels = { java: "Java", bedrock: "Bedrock", cracked: "Cracked" };
   return new EmbedBuilder()
     .setTitle("New Eloadoa SMP application")
     .setColor(0x22c55e)
     .addFields(
       { name: "Minecraft username", value: application.minecraftUsername || "-", inline: true },
+      {
+        name: "Edition",
+        value: editionLabels[application.edition] || application.edition || "Not provided",
+        inline: true,
+      },
       { name: "Discord username", value: application.discordUsername || "-", inline: true },
       {
         name: "Age",
@@ -149,26 +158,15 @@ function hasReviewPermission(member) {
   return member.permissions.has(PermissionsBitField.Flags.ManageGuild);
 }
 
-client.on("interactionCreate", async (interaction) => {
-  if (!interaction.isButton()) return;
-  const match = interaction.customId.match(/^smp_(accept|deny)_(.+)$/);
-  if (!match) return;
-  const [, action, applicationId] = match;
-
-  if (!hasReviewPermission(interaction.member)) {
-    await interaction.reply({
-      content: "You don't have permission to review SMP applications.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  await interaction.deferReply({ ephemeral: true });
-
-  const status = action === "accept" ? "accepted" : "denied";
+/**
+ * Finalizes an accept/deny decision: updates the website, DMs the applicant,
+ * and edits the original application message. Shared by both the accept
+ * button (no reason) and the deny modal submission (optional reason).
+ */
+async function resolveApplication(interaction, applicationId, status, denyReason) {
   let application;
   try {
-    application = await updateApplicationStatus(applicationId, status);
+    application = await updateApplicationStatus(applicationId, status, denyReason);
   } catch (error) {
     console.error("Failed to update application:", error);
     await interaction.editReply(
@@ -186,7 +184,9 @@ client.on("interactionCreate", async (interaction) => {
       const dmMessage =
         status === "accepted"
           ? `Your Eloadoa SMP application has been **accepted** and you've already been whitelisted! Server IP: \`${SMP_SERVER_IP || "TBA"}\`. Welcome aboard!`
-          : "Thanks for applying to Eloadoa SMP. Unfortunately your application was **not accepted** at this time.";
+          : `Thanks for applying to Eloadoa SMP. Unfortunately your application was **not accepted** at this time.${
+              denyReason ? `\n\n**Reason:** ${denyReason}` : ""
+            }`;
       try {
         await member.send(dmMessage);
         dmStatus = "sent";
@@ -202,7 +202,10 @@ client.on("interactionCreate", async (interaction) => {
   const updatedEmbed = EmbedBuilder.from(originalEmbed)
     .setColor(status === "accepted" ? 0x22c55e : 0xef4444)
     .setTitle(`Eloadoa SMP application — ${status === "accepted" ? "Accepted" : "Denied"}`)
-    .addFields({ name: "Decided by", value: interaction.user.tag, inline: true });
+    .addFields(
+      { name: "Decided by", value: interaction.user.tag, inline: true },
+      ...(denyReason ? [{ name: "Deny reason", value: denyReason }] : [])
+    );
 
   await interaction.message
     .edit({
@@ -212,6 +215,61 @@ client.on("interactionCreate", async (interaction) => {
     .catch((error) => console.error("Failed to edit application message:", error));
 
   await interaction.editReply(`Application marked as **${status}**. DM to applicant: ${dmStatus}.`);
+}
+
+client.on("interactionCreate", async (interaction) => {
+  if (interaction.isModalSubmit()) {
+    const match = interaction.customId.match(/^smp_deny_reason_(.+)$/);
+    if (!match) return;
+    const [, applicationId] = match;
+
+    if (!hasReviewPermission(interaction.member)) {
+      await interaction.reply({
+        content: "You don't have permission to review SMP applications.",
+        ephemeral: true,
+      });
+      return;
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+    const denyReason = interaction.fields.getTextInputValue("reason").trim();
+    await resolveApplication(interaction, applicationId, "denied", denyReason || undefined);
+    return;
+  }
+
+  if (!interaction.isButton()) return;
+  const match = interaction.customId.match(/^smp_(accept|deny)_(.+)$/);
+  if (!match) return;
+  const [, action, applicationId] = match;
+
+  if (!hasReviewPermission(interaction.member)) {
+    await interaction.reply({
+      content: "You don't have permission to review SMP applications.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (action === "deny") {
+    const modal = new ModalBuilder()
+      .setCustomId(`smp_deny_reason_${applicationId}`)
+      .setTitle("Deny SMP application")
+      .addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder()
+            .setCustomId("reason")
+            .setLabel("Reason (optional, sent to the applicant)")
+            .setStyle(TextInputStyle.Paragraph)
+            .setRequired(false)
+            .setMaxLength(500)
+        )
+      );
+    await interaction.showModal(modal);
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+  await resolveApplication(interaction, applicationId, "accepted");
 });
 
 client.once("ready", () => {
