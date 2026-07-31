@@ -15,10 +15,18 @@ import {
   TextInputStyle,
   PermissionsBitField,
 } from "discord.js";
-import { fetchPendingApplications, updateApplicationStatus } from "./site-api.js";
+import {
+  fetchPendingApplications,
+  updateApplicationStatus,
+} from "./site-api.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const POSTED_FILE = path.join(__dirname, "..", "data", "posted-applications.json");
+const POSTED_FILE = path.join(
+  __dirname,
+  "..",
+  "data",
+  "posted-applications.json",
+);
 const POLL_INTERVAL_MS = 20_000;
 
 const {
@@ -31,7 +39,7 @@ const {
 
 if (!DISCORD_BOT_TOKEN || !SMP_BOT_CHANNEL_ID || !SMP_BOT_GUILD_ID) {
   console.error(
-    "Missing required env vars. Please set DISCORD_BOT_TOKEN, SMP_BOT_GUILD_ID and SMP_BOT_CHANNEL_ID in .env"
+    "Missing required env vars. Please set DISCORD_BOT_TOKEN, SMP_BOT_GUILD_ID and SMP_BOT_CHANNEL_ID in .env",
   );
   process.exit(1);
 }
@@ -61,32 +69,61 @@ const client = new Client({
 });
 
 function buildApplicationEmbed(application) {
-  const editionLabels = { java: "Java", bedrock: "Bedrock", cracked: "Cracked" };
+  const editionLabels = {
+    java: "Java",
+    bedrock: "Bedrock",
+    cracked: "Cracked",
+  };
   return new EmbedBuilder()
     .setTitle("New Eloadoa SMP application")
     .setColor(0x22c55e)
     .addFields(
-      { name: "Minecraft username", value: application.minecraftUsername || "-", inline: true },
       {
-        name: "Edition",
-        value: editionLabels[application.edition] || application.edition || "Not provided",
+        name: "Minecraft username",
+        value: application.minecraftUsername || "-",
         inline: true,
       },
-      { name: "Discord username", value: application.discordUsername || "-", inline: true },
+      {
+        name: "Edition",
+        value:
+          editionLabels[application.edition] ||
+          application.edition ||
+          "Not provided",
+        inline: true,
+      },
+      {
+        name: "Discord username",
+        value: application.discordUsername || "-",
+        inline: true,
+      },
       {
         name: "Age",
         value: application.age ? String(application.age) : "Not provided",
         inline: true,
       },
-      { name: "How they heard about us", value: application.howHeard || "Not provided" },
+      {
+        name: "How they heard about us",
+        value: application.howHeard || "Not provided",
+      },
       { name: "Why they want to join", value: application.reason || "-" },
       ...(application.experience
         ? [{ name: "SMP experience", value: application.experience }]
         : []),
-      ...(application.message ? [{ name: "Additional notes", value: application.message }] : [])
+      ...(application.message
+        ? [{ name: "Additional notes", value: application.message }]
+        : []),
     )
     .setFooter({ text: `Application ID: ${application.id}` })
-    .setTimestamp(new Date(application.createdAt));
+    .setTimestamp(
+      isValidDate(application.createdAt)
+        ? new Date(application.createdAt)
+        : new Date(),
+    );
+}
+
+function isValidDate(value) {
+  if (!value) return false;
+  return !Number.isNaN(new Date(value).getTime());
 }
 
 function buildActionRow(applicationId, disabled = false) {
@@ -100,7 +137,7 @@ function buildActionRow(applicationId, disabled = false) {
       .setCustomId(`smp_deny_${applicationId}`)
       .setLabel("Deny")
       .setStyle(ButtonStyle.Danger)
-      .setDisabled(disabled)
+      .setDisabled(disabled),
   );
 }
 
@@ -113,7 +150,9 @@ async function pollForNewApplications() {
     return;
   }
 
-  const channel = await client.channels.fetch(SMP_BOT_CHANNEL_ID).catch(() => null);
+  const channel = await client.channels
+    .fetch(SMP_BOT_CHANNEL_ID)
+    .catch(() => null);
   if (!channel) {
     console.error(`Could not find channel ${SMP_BOT_CHANNEL_ID}`);
     return;
@@ -145,7 +184,11 @@ async function findMemberByUsername(guild, discordUsername) {
   if (!cleaned) return null;
   try {
     const results = await guild.members.fetch({ query: cleaned, limit: 5 });
-    return results.find((m) => m.user.username.toLowerCase() === cleaned.toLowerCase()) ?? null;
+    return (
+      results.find(
+        (m) => m.user.username.toLowerCase() === cleaned.toLowerCase(),
+      ) ?? null
+    );
   } catch (error) {
     console.error("Member lookup failed:", error);
     return null;
@@ -154,32 +197,75 @@ async function findMemberByUsername(guild, discordUsername) {
 
 function hasReviewPermission(member) {
   if (!member) return false;
-  if (SMP_BOT_STAFF_ROLE_ID) return member.roles.cache.has(SMP_BOT_STAFF_ROLE_ID);
+  if (SMP_BOT_STAFF_ROLE_ID)
+    return member.roles.cache.has(SMP_BOT_STAFF_ROLE_ID);
   return member.permissions.has(PermissionsBitField.Flags.ManageGuild);
 }
+
+// Tracks application IDs currently being accepted/denied, so a duplicate
+// click (or two staff members racing each other) can't process the same
+// application twice, resulting in duplicate DMs or conflicting statuses.
+const applicationsBeingResolved = new Set();
 
 /**
  * Finalizes an accept/deny decision: updates the website, DMs the applicant,
  * and edits the original application message. Shared by both the accept
  * button (no reason) and the deny modal submission (optional reason).
  */
-async function resolveApplication(interaction, applicationId, status, denyReason) {
+async function resolveApplication(
+  interaction,
+  applicationId,
+  status,
+  denyReason,
+) {
+  if (applicationsBeingResolved.has(applicationId)) {
+    await interaction.editReply("This application is already being processed.");
+    return;
+  }
+  applicationsBeingResolved.add(applicationId);
+
+  try {
+    await resolveApplicationInner(
+      interaction,
+      applicationId,
+      status,
+      denyReason,
+    );
+  } finally {
+    applicationsBeingResolved.delete(applicationId);
+  }
+}
+
+async function resolveApplicationInner(
+  interaction,
+  applicationId,
+  status,
+  denyReason,
+) {
   let application;
   try {
-    application = await updateApplicationStatus(applicationId, status, denyReason);
+    application = await updateApplicationStatus(
+      applicationId,
+      status,
+      denyReason,
+    );
   } catch (error) {
     console.error("Failed to update application:", error);
     await interaction.editReply(
-      "Failed to update the application on the website. Please try again."
+      "Failed to update the application on the website. Please try again.",
     );
     return;
   }
 
   const guild =
-    interaction.guild ?? (await client.guilds.fetch(SMP_BOT_GUILD_ID).catch(() => null));
+    interaction.guild ??
+    (await client.guilds.fetch(SMP_BOT_GUILD_ID).catch(() => null));
   let dmStatus = "not attempted (no Discord username on file)";
   if (guild && application?.discordUsername) {
-    const member = await findMemberByUsername(guild, application.discordUsername);
+    const member = await findMemberByUsername(
+      guild,
+      application.discordUsername,
+    );
     if (member) {
       const dmMessage =
         status === "accepted"
@@ -201,10 +287,12 @@ async function resolveApplication(interaction, applicationId, status, denyReason
   const originalEmbed = interaction.message.embeds[0];
   const updatedEmbed = EmbedBuilder.from(originalEmbed)
     .setColor(status === "accepted" ? 0x22c55e : 0xef4444)
-    .setTitle(`Eloadoa SMP application — ${status === "accepted" ? "Accepted" : "Denied"}`)
+    .setTitle(
+      `Eloadoa SMP application — ${status === "accepted" ? "Accepted" : "Denied"}`,
+    )
     .addFields(
       { name: "Decided by", value: interaction.user.tag, inline: true },
-      ...(denyReason ? [{ name: "Deny reason", value: denyReason }] : [])
+      ...(denyReason ? [{ name: "Deny reason", value: denyReason }] : []),
     );
 
   await interaction.message
@@ -212,9 +300,13 @@ async function resolveApplication(interaction, applicationId, status, denyReason
       embeds: [updatedEmbed],
       components: [buildActionRow(applicationId, true)],
     })
-    .catch((error) => console.error("Failed to edit application message:", error));
+    .catch((error) =>
+      console.error("Failed to edit application message:", error),
+    );
 
-  await interaction.editReply(`Application marked as **${status}**. DM to applicant: ${dmStatus}.`);
+  await interaction.editReply(
+    `Application marked as **${status}**. DM to applicant: ${dmStatus}.`,
+  );
 }
 
 client.on("interactionCreate", async (interaction) => {
@@ -233,7 +325,12 @@ client.on("interactionCreate", async (interaction) => {
 
     await interaction.deferReply({ ephemeral: true });
     const denyReason = interaction.fields.getTextInputValue("reason").trim();
-    await resolveApplication(interaction, applicationId, "denied", denyReason || undefined);
+    await resolveApplication(
+      interaction,
+      applicationId,
+      "denied",
+      denyReason || undefined,
+    );
     return;
   }
 
@@ -250,6 +347,14 @@ client.on("interactionCreate", async (interaction) => {
     return;
   }
 
+  if (interaction.component.disabled) {
+    await interaction.reply({
+      content: "This application has already been decided.",
+      ephemeral: true,
+    });
+    return;
+  }
+
   if (action === "deny") {
     const modal = new ModalBuilder()
       .setCustomId(`smp_deny_reason_${applicationId}`)
@@ -261,8 +366,8 @@ client.on("interactionCreate", async (interaction) => {
             .setLabel("Reason (optional, sent to the applicant)")
             .setStyle(TextInputStyle.Paragraph)
             .setRequired(false)
-            .setMaxLength(500)
-        )
+            .setMaxLength(500),
+        ),
       );
     await interaction.showModal(modal);
     return;
