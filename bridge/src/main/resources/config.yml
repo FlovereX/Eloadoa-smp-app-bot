@@ -1,0 +1,9 @@
+# Install on Eloadoa Paper only, not Velocity or Seven Crowns.
+# Requires a trusted private network and correctly secured Velocity modern forwarding.
+enabled: false
+endpoint: "http://127.0.0.1:9191"
+secret: ""
+interval-seconds: 30
+foreman: true
+guilds: true
+linking: false

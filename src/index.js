@@ -4,6 +4,10 @@ import { loadConfig } from "./config.js";
 import { createSiteApi } from "./site-api.js";
 import { loadState, saveState } from "./state.js";
 import { createStatusService } from "./minecraft.js";
+import { createSnapshots, createLinks, startBridge } from "./bridge.js";
+import { createMilestonePublisher } from "./milestones.js";
+import { foremanLive, guildLive } from "./live-ui.js";
+import { createStatusBoard, loadBoardState, saveBoardState } from "./status-board.js";
 import { createReviewService, hasReviewPermission, privateReviewChannel, applicationMessageId, parseReviewAction } from "./review.js";
 import { createPoller } from "./poller.js";
 import { denyModal, reviewPayload, publicCommand, queuePayload, slashCommands, NO_MENTIONS } from "./ui.js";
@@ -23,7 +27,12 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, ...(config.notifyApplicants ? [GatewayIntentBits.GuildMembers] : [])],
   allowedMentions: NO_MENTIONS,
 });
-let guild, pollTimer, stopping = false;
+let guild, pollTimer, statusTimer, milestoneTimer, bridgeServer, links, stopping = false;
+const snapshots = createSnapshots();
+if(config.bridgeEnabled){
+  try{links=createLinks(config.linkFile);}
+  catch{console.error("Minecraft bridge disabled: link state could not be loaded. Restore the backup.");}
+}
 async function getChannel() {
   const channel = await client.channels.fetch(config.channelId, { force: true });
   if (!privateReviewChannel(channel, config)) throw new Error("Review channel must belong to this Discord server and deny View Channel to @everyone.");
@@ -33,6 +42,24 @@ async function getChannel() {
   }
   return channel;
 }
+async function getStatusChannel() {
+  const channel = await client.channels.fetch(config.statusChannelId, { force: true });
+  if (!channel || channel.guild?.id !== config.guildId || !channel.isTextBased() || channel.isThread() || channel.id === config.channelId) throw new Error("Invalid status channel");
+  const permissions = channel.permissionsFor(guild.members.me || await guild.members.fetchMe());
+  for (const permission of ["ViewChannel", "SendMessages", "EmbedLinks", "ReadMessageHistory"]) {
+    if (!permissions?.has(PermissionsBitField.Flags[permission])) throw new Error("Missing status-channel permission");
+  }
+  return channel;
+}
+const updateStatusBoard = createStatusBoard({ config, getChannel: getStatusChannel, status: async () => ({...await status(), backend: snapshots.get()}), botId: () => client.user.id,
+  load: () => loadBoardState(config.statusStateFile), save: next => saveBoardState(config.statusStateFile, next) });
+const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:async()=>{
+  const channel=await client.channels.fetch(config.announcementChannelId,{force:true});
+  if(!channel||channel.guild?.id!==config.guildId||!channel.isTextBased()||channel.isThread())throw new Error("Invalid announcements channel");
+  const perms=channel.permissionsFor(guild.members.me||await guild.members.fetchMe());
+  for(const flag of ["ViewChannel","SendMessages","EmbedLinks"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
+  return channel;
+}});
 const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config });
 
 async function notifyApplicant(application) {
@@ -85,6 +112,29 @@ async function onInteraction(interaction) {
       return interaction.editReply(queuePayload(await api.list()));
     }
     if (!slashCommands.some(c => c.name === name)) return;
+    if (["link","linked","unlink"].includes(name)) {
+      if(!links)return reply("Minecraft linking is not configured yet.");
+      if(name==="linked"){
+        const account=links.get(interaction.user.id);
+        return reply(account?"Linked Minecraft account: "+account.name+"\nUUID: "+account.uuid:"No account linked. Use /link.");
+      }
+      if(name==="unlink"){
+        if(!interaction.options.getBoolean("confirm",true))return reply("Unlink cancelled.");
+        return reply(links.unlink(interaction.user.id)?"Account link removed. This does not change whitelist access.":"No account linked.");
+      }
+      const result=links.issue(interaction.user.id);
+      if(result.kind==="linked")return reply("You already have a linked account. Use /linked or /unlink.");
+      if(result.kind!=="issued")return reply("Please wait before requesting another link code.");
+      return reply("Join Eloadoa SMP on your Minecraft account and type:\n/discordlink "+result.code+"\nThis one-time code expires in 10 minutes. Keep it private. Linking does not grant server access.");
+    }
+    if(name==="foreman"||name==="guilds"){
+      const snapshot=snapshots.get();
+      const payload=name==="foreman"?foremanLive(snapshot):guildLive(snapshot);
+      if(payload)return interaction.reply({...payload,flags:MessageFlags.Ephemeral});
+      const fallback=publicCommand(name,config);
+      fallback.embeds[0].setFooter({text:"Live Minecraft data is not available · guide only"});
+      return interaction.reply({...fallback,flags:MessageFlags.Ephemeral});
+    }
     if (name === "status") {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       return interaction.editReply(publicCommand(name, config, await status()));
@@ -121,7 +171,7 @@ client.once(Events.ClientReady, async () => {
     guild = await client.guilds.fetch(config.guildId);
     if (config.staffRoleId && !await guild.roles.fetch(config.staffRoleId)) throw new Error("Configured staff role does not exist.");
     await getChannel();
-    // Update only the seven managed commands, preserving unrelated commands.
+    // Update only the managed commands, preserving unrelated commands.
     const existingCommands = await guild.commands.fetch();
     for (const command of slashCommands) {
       const existing = existingCommands.find(c => c.name === command.name && c.type === command.type);
@@ -133,6 +183,23 @@ client.once(Events.ClientReady, async () => {
       await poller.poll();
       if (!stopping) pollTimer = setTimeout(loop, config.pollMs);
     }
+    if (config.bridgeEnabled&&links) {
+      bridgeServer=startBridge({config,snapshots,links});
+      if(config.announcementChannelId){
+        async function milestoneLoop(){
+          await milestoneUpdate();
+          if(!stopping)milestoneTimer=setTimeout(milestoneLoop,15000);
+        }
+        void milestoneLoop();
+      }
+    }
+    if (config.statusChannelId) {
+      async function statusLoop() {
+        await updateStatusBoard();
+        if (!stopping) statusTimer = setTimeout(statusLoop, config.statusIntervalMs);
+      }
+      void statusLoop();
+    }
     await loop();
   } catch {
     console.error("Startup validation failed. Verify the guild, staff role, private review channel, permissions, and application command scope.");
@@ -143,7 +210,7 @@ client.once(Events.ClientReady, async () => {
 client.on(Events.Error, () => console.error("Discord connection error."));
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
-    stopping = true; clearTimeout(pollTimer);
+    stopping = true; clearTimeout(pollTimer); clearTimeout(statusTimer); clearTimeout(milestoneTimer); bridgeServer?.close();
     await client.destroy();
   });
 }

@@ -82,9 +82,9 @@ export function createStatusService(config, ping = pingMinecraft, now = Date.now
   return function status() {
     if (cached && now() < expires) return Promise.resolve(cached);
     if (inFlight) return inFlight;
-    inFlight = Promise.resolve().then(() => ping(config.host, config.javaPort))
+    inFlight = Promise.resolve().then(() => ping(config.queryHost || config.host, config.queryPort || config.javaPort))
       .then(result => ({ reachable: true, ...result }), () => ({ reachable: false }))
-      .then(result => { cached = result; expires = now() + 15000; return result; })
+      .then(result => { cached = { ...result, checkedAt: now() }; expires = now() + 15000; return cached; })
       .finally(() => { inFlight = undefined; });
     return inFlight;
   };

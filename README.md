@@ -1,6 +1,6 @@
 # Eloadoa Network Bot
 
-Discord companion for Eloadoa SMP. Builds on the original website application bot; it is still a standalone Node.js process using the existing FlovereX site API. No inbound port, database, bot token reset, Minecraft plugin, or RCON access required.
+Discord companion for Eloadoa SMP. Builds on the original website application bot; it is still a standalone Node.js process using the existing FlovereX site API. The basic Discord features need no inbound port, database, bot token reset, Minecraft plugin, or RCON access. The optional EloadoaBridge plugin adds live game data and identity linking over a private network.
 
 ## Commands
 
@@ -9,8 +9,11 @@ Discord companion for Eloadoa SMP. Builds on the original website application bo
 | /connect | Java and Bedrock connection instructions |
 | /status | Live Java proxy reachability, reported player count, and response time |
 | /apply | Application and rules links |
-| /foreman | Community project instructions, donation and leaderboard commands |
-| /guilds | Guild, friends, party and profile guide |
+| /foreman | Live community project progress (or guide when unavailable) |
+| /guilds | Live guild XP leaderboard (or guide when unavailable) |
+| /link | Private, one-time Minecraft linking code |
+| /linked | View your linked Minecraft UUID and name |
+| /unlink confirm:true | Remove your account link (does not revoke access) |
 | /applications | Private staff-only application counts and queue |
 | /help | Command directory |
 
@@ -26,11 +29,70 @@ Commands are scoped to the configured Discord guild and responses are private to
 6. Keep the bot and applications.commands scopes on the Discord installation. Enable Server Members Intent in the Developer Portal if SMP_NOTIFY_APPLICANTS=true. Disable that env option if you do not want even neutral automatic DM notifications.
 7. Run npm test, then npm start. Commands are registered only in the configured Discord guild; unrelated guild commands belonging to the app are preserved.
 
+## Automatic Discord server status
+
+1. Create a separate text channel such as `#server-status`. Allow everyone to view it, deny normal members Send Messages, and allow the bot View Channel, Send Messages, Embed Links and Read Message History.
+2. Enable Discord Developer Mode and copy the channel ID. Add these to your existing bot .env (keep your existing secrets):
+
+```dotenv
+SMP_STATUS_CHANNEL_ID=YOUR_STATUS_CHANNEL_ID
+SMP_STATUS_INTERVAL_MS=60000
+SMP_SERVER_IP=YOUR_PUBLIC_VELOCITY_HOST
+SMP_JAVA_PORT=6868
+SMP_BEDROCK_PORT=19132
+```
+
+If the bot cannot query its own public address from the private network, set `SMP_STATUS_QUERY_HOST` and `SMP_STATUS_QUERY_PORT` to the **private Velocity** destination. This never changes the public join address shown to members.
+
+Restart the bot. It creates one status card, edits it every 60 seconds, remembers its message ID across restarts and recreates it if deleted. It reports Java proxy reachability and reported player count, not proof that Bedrock or every backend is online. With a fresh game snapshot, it separately shows Eloadoa backend player count (including the hub). Seven Crowns is intentionally on hold. Back up `data/status-message.json`.
+
+## Optional private Minecraft bridge
+
+Use the Java 21 `EloadoaBridge-0.1.0.jar` from the 2.1.0 release (also in `dist/`). Install it on the **Eloadoa SMP Paper 1.21.11 backend only**. Keep the existing Foreman Skript, EloadoaGuilds and EloadoaCore untouched. No RCON or database credentials required.
+
+Before enabling, ensure Velocity online-mode/modern forwarding and Floodgate are correctly configured, the backend is reachable only by the trusted proxy, and clocks are synchronized. Never open TCP 9191 to the public internet. HTTP on this private segment is authenticated with HMAC, not encrypted; if the network is not trusted, use a protected tunnel instead. Do not reuse the Velocity forwarding secret, Discord token, or site key. Private IPs may be translated by the container network; confirm the actual source address seen by the bot.
+
+1. Allocate private TCP port 9191 on the bot container, accessible only from the Eloadoa Paper container. Generate a secret locally: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+2. Add to the bot .env:
+
+```dotenv
+SMP_BRIDGE_ENABLED=true
+SMP_BRIDGE_BIND=0.0.0.0
+SMP_BRIDGE_PORT=9191
+SMP_BRIDGE_ALLOWED_IP=ACTUAL_PRIVATE_PAPER_SOURCE_IPV4
+SMP_BRIDGE_SECRET=YOUR_GENERATED_64_HEX_SECRET
+SMP_ENABLE_JAVA_ACCEPTANCE=false
+# Optional, different from review and status:
+SMP_ANNOUNCEMENT_CHANNEL_ID=
+```
+
+3. Stop Eloadoa Paper, upload the JAR into plugins/, start it once to generate `plugins/EloadoaBridge/config.yml`, stop it, and edit:
+
+```yaml
+enabled: true
+endpoint: "http://PRIVATE_BOT_IPV4:9191"
+secret: "SAME_GENERATED_SECRET"
+interval-seconds: 30
+foreman: true
+guilds: true
+linking: true
+```
+
+Enable linking only after verifying proxy authentication and Floodgate/Java identities. Existing player's actual server-authenticated UUID is used, not their form-entered gamertag. Restart the bot and then Paper; wait about 30–60 seconds. Use /foreman and /guilds in Discord, /link in Discord and /discordlink with its code in Minecraft. Test a Java and a Floodgate account. The optional announcement channel sends new Foreman phase unlocks and guild milestones from a baseline (not historical spam). It does not deploy WorldEdit builds. A failed send may miss a milestone; persisted high-water marks avoid repeats.
+
+The bridge reads Foreman v2 variables and schema 2/3 guild files and exports only aggregate materials, phase, guild name/tag/XP/member count, and a player count. Absent/incompatible data is shown as unknown, and snapshots older than two minutes are discarded. No player member list or player inventory is published. Keep the secret and server logs private; link codes are single-use and expire in ten minutes.
+
+**Linking is not automatic admission.** Existing authenticated players can link, but unwhitelisted applicants cannot currently reach the shared hub for verification. The website still has the legacy self-reported-name whitelist path. Keep acceptance paused; do not enable legacy acceptance with the bridge. The next release must provide verified onboarding (separate controlled login or equivalent), bind the application to the verified Discord/Minecraft UUID, and update the website's acceptance/whitelist workflow to be edition-aware, conditional and verifiable. Unlinking removes only the stored identity, not server access. No automatic whitelist changes are made by this bridge.
+
+Back up `data/account-links.json`, `data/milestones.json`, and the existing application/status state. No tokens or live state belong in GitHub.
+
+Build the Paper plugin with Java 21 and `mvn -f bridge/pom.xml clean verify`; output is `bridge/target/EloadoaBridge-0.1.0.jar`.
+
 ## Application decisions and whitelist safety
 
 The existing website contract is GET /api/smp-applications (all records), GET with an id, and PUT with id/status/optional denyReason. The bot uses the existing bearer key and no new API route. The site currently tries a best-effort Java whitelist command through its historical Pterodactyl Client API helper. It returns the application record without indicating if the command succeeded.
 
-**Acceptance is deliberately paused by default.** Verify that the website is configured for the correct new network whitelist target and that staff verify the applicant's identity. Then set SMP_ENABLE_JAVA_ACCEPTANCE=true and restart to enable Java acceptance. Both new and discoverable existing pending cards get updated. A Java acceptance records the decision, not proof of access; confirm whitelist/access separately. Denials continue to work.
+**Acceptance is deliberately paused by default.** Verify that the website is configured for the correct new network whitelist target and that staff verify the applicant's identity. For a legacy, bridge-disabled installation only, the old opt-in flag can enable Java acceptance. Verified-link installations reject this flag; it is not a verified onboarding mechanism. Both new and discoverable existing pending cards get updated. A Java acceptance records the decision, not proof of access; confirm whitelist/access separately. Denials continue to work.
 
 Bedrock acceptance from the bot is blocked because the old website helper can't safely distinguish Floodgate identities. A Bedrock gamertag could be mistaken for a Java username. Do not simply remove this check or call the legacy website acceptance path with a Bedrock gamertag. Before enabling Bedrock acceptance, update the site's API and whitelist integration for the current network, and use a verified Floodgate identity rather than reconstructing one from a form entry. Until then, coordinate manually with staff; the bot does not execute whitelist commands itself.
 
@@ -42,7 +104,7 @@ The bot no longer promises automatic whitelisting. The application form contains
 - The website remains authoritative. The bot rechecks status before mutating and serializes same-application decisions in this process. The old website API has no atomic conditional update, so simultaneous website/bot reviewers can still race. Run one bot instance and avoid reviewing the same application through two interfaces at once. A timed-out write is not automatically retried.
 - Review-card IDs and statuses are saved atomically, with legacy state migration. Pending cards are reconciled on restart and after website decisions. The 100 most recent review messages are used to recover interrupted posts and legacy IDs; older undiscoverable legacy cards are not reposted, and manually deleted cards are not automatically rebuilt. Only known cards are redacted when their website record is deleted.
 - Review data is private; the bot stores only application IDs, message IDs and status, not applicant answers. Staff remain responsible for configuring role permissions, removing obsolete old cards, and the data retention policy.
-- Status is a direct Minecraft Java server-list ping of the configured Velocity proxy, with a 4.5s timeout and 15s shared cache. It measures reachability from the bot host, not every backend or the separate Bedrock transport. Guild and Foreman commands are guides, not live player/project data. Seven Crowns remains on hold.
+- Status is a direct Minecraft Java server-list ping of the configured Velocity proxy, with a 4.5s timeout and 15s shared cache. It measures reachability from the bot host, not every backend or the separate Bedrock transport. With the optional bridge, guilds and Foreman show live data; otherwise they fall back to guides. Seven Crowns remains on hold.
 - Keep credentials in .env; never share them in Discord, GitHub, or logs.
 
 ## Testing
@@ -54,4 +116,4 @@ After deploying, check:
 - /status from your actual bot host; test it when Velocity is running and stopped.
 - /applications as staff and as a regular member, including outside the private channel.
 - A disposable pending test application: review, deny with a reason, restart and confirm no duplicate card.
-- Once the whitelist target is verified, enable Java acceptance and test a verified Java applicant. Do not expose Bedrock acceptance through the old website endpoint.
+- Keep legacy acceptance disabled when using verified linking. Do not expose Bedrock acceptance through the old website endpoint.

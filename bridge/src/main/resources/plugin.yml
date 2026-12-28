@@ -1,0 +1,14 @@
+name: EloadoaBridge
+version: 0.1.0
+main: dev.eloadoa.bridge.EloadoaBridge
+api-version: '1.21'
+description: Signed private bridge for Eloadoa Discord status, project, guilds and identity linking.
+softdepend: [Skript, EloadoaGuilds]
+commands:
+  discordlink:
+    description: Link your Discord account with a one-time code.
+    usage: /discordlink <code>
+    permission: eloadoabridge.link
+permissions:
+  eloadoabridge.link:
+    default: true

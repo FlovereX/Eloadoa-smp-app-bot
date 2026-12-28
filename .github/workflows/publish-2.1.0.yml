@@ -1,0 +1,38 @@
+name: Publish 2.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.1.0.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: cd dist && sha256sum -c SHA256SUMS
+  publish:
+    needs: test
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v2.1.0 EloadoaBridge-0.1.0.jar SHA256SUMS --target "$SOURCE_SHA" --title "Eloadoa Network Bot 2.1.0" --notes "Automatic server-status message, optional private Paper bridge, live Foreman and guild information, milestone announcements, and verified in-game account linking. Automatic whitelist grants remain disabled. See README for configuration; bridge requires Java 21 and Paper 1.21.11."

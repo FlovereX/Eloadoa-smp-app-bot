@@ -1,0 +1,141 @@
+package dev.eloadoa.bridge;
+
+import org.bukkit.Bukkit;
+import org.bukkit.command.*;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.concurrent.Flow;
+import java.lang.reflect.Method;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class EloadoaBridge extends JavaPlugin {
+    private URI endpoint; private String secret;
+    private HttpClient http;
+    private ThreadPoolExecutor workers;
+    private BukkitTask task;
+    private final AtomicBoolean sending=new AtomicBoolean();
+    private final Map<UUID,Long> linkCooldown=new HashMap<>();
+    private final Set<UUID> pending=new HashSet<>();
+    private final Map<String,Long> warnings=new ConcurrentHashMap<>();
+    private volatile boolean active;
+    private boolean foremanEnabled,guildsEnabled,linkEnabled;
+    @Override public void onEnable(){
+        saveDefaultConfig();
+        if(!getConfig().getBoolean("enabled")){getLogger().info("Bridge disabled in config.yml; nothing is transmitted.");return;}
+        try{
+            endpoint=BridgeProtocol.endpoint(getConfig().getString("endpoint",""));
+            secret=getConfig().getString("secret","");
+            if(!secret.matches("[a-fA-F0-9]{64}"))throw new IllegalArgumentException("A separate 64-character hexadecimal shared secret is required.");
+            int interval=getConfig().getInt("interval-seconds",30);
+            if(interval<15||interval>60)throw new IllegalArgumentException("Interval must be 15–60 seconds.");
+            foremanEnabled=getConfig().getBoolean("foreman",true);guildsEnabled=getConfig().getBoolean("guilds",true);linkEnabled=getConfig().getBoolean("linking",false);
+            http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build();
+            workers=new ThreadPoolExecutor(2,2,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32),r->{Thread t=new Thread(r,"EloadoaBridge-IO");t.setDaemon(true);return t;});
+            active=true;
+            task=Bukkit.getScheduler().runTaskTimer(this,this::capture,40L,interval*20L);
+            getLogger().info("Private snapshot bridge enabled; no whitelist or remote console control.");
+        }catch(RuntimeException e){getLogger().severe("Invalid bridge configuration. Check private endpoint, secret, and interval.");getServer().getPluginManager().disablePlugin(this);}
+    }
+    private void warn(String key,String message){
+        long now=System.currentTimeMillis();
+        Long last=warnings.get(key);
+        if(last==null||now-last>60000){warnings.put(key,now);getLogger().warning(message);}
+    }
+    private String foreman(){
+        if(!foremanEnabled)return "null";
+        Plugin skript=Bukkit.getPluginManager().getPlugin("Skript");
+        if(skript==null||!skript.isEnabled())return "null";
+        try{
+            Method m=Class.forName("ch.njol.skript.variables.Variables",true,skript.getClass().getClassLoader()).getMethod("getVariable",String.class,Event.class,boolean.class);
+            return BridgeProtocol.foreman(key->{try{return m.invoke(null,key,null,false);}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}});
+        }catch(Exception|LinkageError e){warn("foreman","Foreman variables unavailable; publishing unknown instead of fabricated progress.");return "null";}
+    }
+    private void capture(){
+        if(!active||!sending.compareAndSet(false,true))return;
+        long now=System.currentTimeMillis();
+        int players=Bukkit.getOnlinePlayers().size();
+        String foreman=foreman();
+        Plugin guilds=guildsEnabled?Bukkit.getPluginManager().getPlugin("EloadoaGuilds"):null;
+        Path file=guilds!=null&&guilds.isEnabled()?guilds.getDataFolder().toPath().resolve("guilds.properties"):null;
+        try{
+            workers.execute(()->{
+                try{
+                    String data="null";
+                    if(file!=null)try{data=BridgeProtocol.guilds(file);}catch(Exception e){warn("guilds","Guild data unavailable; check schema and plugin storage.");}
+                    if(!request("/bridge/v1/snapshot",BridgeProtocol.snapshot(now,players,foreman,data)).equals("{\"kind\":\"ok\"}"))
+                        warn("snapshot","Snapshot rejected by Discord bridge.");
+                }catch(Exception e){warn("network","Cannot deliver snapshot; check bot endpoint, private firewall, clock and shared secret.");}
+                finally{sending.set(false);}
+            });
+        }catch(RejectedExecutionException e){sending.set(false);}
+    }
+    private String request(String route,String value) throws Exception{
+        byte[] body=value.getBytes(StandardCharsets.UTF_8);
+        String time=Long.toString(Instant.now().getEpochSecond()),nonce=UUID.randomUUID().toString().replace("-","");
+        HttpRequest req=HttpRequest.newBuilder(endpoint.resolve(route)).timeout(Duration.ofSeconds(8))
+          .header("Content-Type","application/json").header("X-Eloadoa-Timestamp",time).header("X-Eloadoa-Nonce",nonce)
+          .header("X-Eloadoa-Signature",BridgeProtocol.sign(secret,route,time,nonce,body)).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+        // Discard oversized replies; expected responses contain a single short status token.
+        var future=http.sendAsync(req,info -> new ShortReply());
+        HttpResponse<String> response;
+        try{response=future.get(9,TimeUnit.SECONDS);}
+        finally{if(!future.isDone())future.cancel(true);}
+        if(response.statusCode()!=200||response.body().length()>128)throw new java.io.IOException("Invalid reply");
+        return response.body();
+    }
+    private static final class ShortReply implements HttpResponse.BodySubscriber<String> {
+        private final CompletableFuture<String> result=new CompletableFuture<>();
+        private final ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        private Flow.Subscription subscription;
+        public CompletionStage<String> getBody(){return result;}
+        public void onSubscribe(Flow.Subscription s){subscription=s;s.request(1);}
+        public void onNext(List<ByteBuffer> buffers){
+            for(ByteBuffer b:buffers){
+                if(b.remaining()>128-bytes.size()){subscription.cancel();result.completeExceptionally(new java.io.IOException("Oversized reply"));return;}
+                byte[] chunk=new byte[b.remaining()];b.get(chunk);bytes.writeBytes(chunk);
+            }
+            subscription.request(1);
+        }
+        public void onError(Throwable error){result.completeExceptionally(error);}
+        public void onComplete(){result.complete(bytes.toString(StandardCharsets.UTF_8));}
+    }
+    @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
+        if(!(sender instanceof Player player)){sender.sendMessage("This command requires an authenticated Minecraft player.");return true;}
+        if(!active||!linkEnabled){player.sendMessage("Discord linking is not available right now.");return true;}
+        if(args.length!=1||!args[0].matches("[a-fA-F0-9]{12}")){player.sendMessage("Use /link in Discord, then /discordlink <code> in Minecraft.");return true;}
+        UUID id=player.getUniqueId();String name=player.getName(),code=args[0];
+        long now=System.currentTimeMillis();
+        linkCooldown.entrySet().removeIf(e->e.getValue()<=now);
+        if(pending.contains(id)||linkCooldown.containsKey(id)){player.sendMessage("Please wait before trying another link.");return true;}
+        linkCooldown.put(id,now+10000);pending.add(id);
+        try{workers.execute(()->{
+            String message;
+            try{
+                message=switch(request("/bridge/v1/link",BridgeProtocol.link(code,id,name))){
+                    case "{\"kind\":\"success\"}" -> "Discord account linked. This does not change whitelist access.";
+                    case "{\"kind\":\"linked\"}" -> "This Minecraft or Discord account is already linked.";
+                    case "{\"kind\":\"rate\"}" -> "Too many attempts. Please wait.";
+                    case "{\"kind\":\"invalid\"}" -> "Invalid or expired code. Request a new code in Discord.";
+                    default -> "Link could not be confirmed. Try /linked in Discord.";
+                };
+            }catch(Exception e){message="Link could not be confirmed. Try /linked in Discord before retrying.";}
+            String result=message;
+            if(active)try{Bukkit.getScheduler().runTask(this,()->{pending.remove(id);Player p=Bukkit.getPlayer(id);if(p!=null)p.sendMessage(result);});}catch(RuntimeException ignored){}
+        });}catch(RejectedExecutionException e){pending.remove(id);player.sendMessage("Link service busy. Try again later.");}
+        return true;
+    }
+    @Override public void onDisable(){active=false;if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
+}

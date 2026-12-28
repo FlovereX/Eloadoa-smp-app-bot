@@ -57,8 +57,13 @@ const commands = [
   ["guilds", "Learn about guilds, friends, parties and profiles"],
   ["applications", "Staff: view the application queue"],
   ["help", "Show Eloadoa Network bot commands"],
+  ["link", "Generate a private code to link your Minecraft account"],
+  ["linked", "Show your linked Minecraft account"],
 ];
-export const slashCommands = commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON());
+export const slashCommands = [
+  ...commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON()),
+  new SlashCommandBuilder().setName("unlink").setDescription("Remove your Minecraft account link").addBooleanOption(o=>o.setName("confirm").setDescription("Confirm that you want to unlink").setRequired(true)).toJSON()
+];
 function linkRow(links) {
   return new ActionRowBuilder().addComponents(...links.map(([label, url]) => new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(label).setURL(url)));
 }
@@ -97,7 +102,7 @@ export function publicCommand(name, config, status) {
           field("Bedrock", "Unlinked Bedrock usernames have a dot prefix. Use the exact in-game name when inviting.")); break;
     default:
       embed.setTitle("Eloadoa Network").setDescription("Your Discord guide to the Minecraft network.")
-        .addFields(field("Get started", "**/connect** · **/apply** · **/status**"), field("Explore", "**/foreman** · **/guilds**"), field("Staff", "**/applications** — review queue (staff channel only)")); break;
+        .addFields(field("Get started", "**/connect** · **/apply** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Staff", "**/applications** — review queue (staff channel only)")); break;
   }
   return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
 }

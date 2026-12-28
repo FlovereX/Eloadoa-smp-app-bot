@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { privateIpv4 } from "./bridge.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 export function loadConfig(env = process.env) {
@@ -39,14 +40,34 @@ export function loadConfig(env = process.env) {
   }
   const javaPort = port("SMP_JAVA_PORT", legacyPort);
   const bedrockPort = port("SMP_BEDROCK_PORT", 19132);
+  const queryHost = env.SMP_STATUS_QUERY_HOST?.trim() || host;
+  if(queryHost && (!/^[a-zA-Z0-9.-]{1,253}$/.test(queryHost) || queryHost.startsWith(".") || queryHost.endsWith("."))) throw new Error("Invalid SMP_STATUS_QUERY_HOST");
+
   const pollMs = Number(env.SMP_POLL_INTERVAL_MS || 20000);
   if (!Number.isSafeInteger(pollMs) || pollMs < 10000 || pollMs > 300000) {
     throw new Error("SMP_POLL_INTERVAL_MS must be between 10000 and 300000");
   }
+  const statusChannelId = id("SMP_STATUS_CHANNEL_ID", true);
+  const statusIntervalMs = Number(env.SMP_STATUS_INTERVAL_MS || 60000);
+  if (!Number.isSafeInteger(statusIntervalMs) || statusIntervalMs < 30000 || statusIntervalMs > 900000) throw new Error("SMP_STATUS_INTERVAL_MS must be between 30000 and 900000");
+  if (statusChannelId && statusChannelId === env.SMP_BOT_CHANNEL_ID?.trim()) throw new Error("The status channel must be separate from the application review channel");
+  const announcementChannelId = id("SMP_ANNOUNCEMENT_CHANNEL_ID", true);
+  if (announcementChannelId && [statusChannelId, env.SMP_BOT_CHANNEL_ID?.trim()].includes(announcementChannelId)) throw new Error("The announcements channel must be separate from reviews and status");
+  const bridgeEnabled = bool("SMP_BRIDGE_ENABLED");
+  const bridgeBind = env.SMP_BRIDGE_BIND?.trim() || "127.0.0.1";
+  const bridgeAllowedIp = env.SMP_BRIDGE_ALLOWED_IP?.trim() || "";
+  const bridgeSecret = env.SMP_BRIDGE_SECRET?.trim() || "";
+  if (bridgeEnabled && (!privateIpv4(bridgeBind) && bridgeBind !== "0.0.0.0" || !/^[0-9a-f]{64}$/i.test(bridgeSecret) || bridgeAllowedIp && !privateIpv4(bridgeAllowedIp))) throw new Error("Bridge requires a private bind, 64 hexadecimal secret characters, and optional private allowed IP");
+  if (bridgeEnabled && !bridgeBind.startsWith("127.") && !bridgeAllowedIp) throw new Error("Non-loopback bridge binding requires SMP_BRIDGE_ALLOWED_IP");
+  if (bridgeEnabled && bool("SMP_ENABLE_JAVA_ACCEPTANCE")) throw new Error("Legacy acceptance cannot be enabled with verified account linking. Keep SMP_ENABLE_JAVA_ACCEPTANCE=false.");
   return Object.freeze({
     token: required("DISCORD_BOT_TOKEN"), guildId: id("SMP_BOT_GUILD_ID"),
     channelId: id("SMP_BOT_CHANNEL_ID"), staffRoleId: id("SMP_BOT_STAFF_ROLE_ID", true),
-    apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, pollMs,
+    apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, queryHost, queryPort: port("SMP_STATUS_QUERY_PORT", javaPort), pollMs, statusChannelId, statusIntervalMs,
+    statusStateFile: env.SMP_STATUS_STATE_FILE || fileURLToPath(new URL("../data/status-message.json", import.meta.url)),
+    announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191),
+    linkFile: env.SMP_LINK_STATE_FILE || fileURLToPath(new URL("../data/account-links.json", import.meta.url)),
+    eventsFile: env.SMP_EVENTS_STATE_FILE || fileURLToPath(new URL("../data/milestones.json", import.meta.url)),
     // Site still uses its old whitelist target. Do not enable acceptance until an operator checks it.
     javaAcceptance: bool("SMP_ENABLE_JAVA_ACCEPTANCE"),
     notifyApplicants: bool("SMP_NOTIFY_APPLICANTS", true),

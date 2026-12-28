@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+- Separate automatic Discord status board: one persisted editable message, Java proxy ping, optional private query address and backend data.
+- Optional EloadoaBridge 0.1.0 (Paper/Java 21) for signed private snapshots, live Foreman progress and guild XP rankings.
+- Optional phase unlock and guild milestone announcements with persistent baselines.
+- One-time private Discord/Minecraft UUID account linking and unlinking; never modifies the whitelist.
+- Verified automatic admission remains a planned second stage. Legacy acceptance is blocked when the bridge is enabled.
+- 28 Node tests and JVM protocol tests.
+
 ## 2.0.0
 - Rebranded the original application reviewer as an Eloadoa Network companion.
 - Added seven guild-scoped slash commands for connection help, Java proxy status, applications, guilds, and community project guidance.
