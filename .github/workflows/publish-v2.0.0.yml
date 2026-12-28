@@ -1,0 +1,47 @@
+name: Publish v2.0.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v2.0.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 43e33a8f6f1e9182028027f721af369c72eebebe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create verified source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > RELEASE_NOTES.md <<'EOF'
+          ## Eloadoa Network Bot 2.0.0
+          
+          - Seven Discord slash commands for connections, Java proxy status, applications, guilds and the community project.
+          - Safer staff-only reviews, restart-safe application card state and legacy state migration.
+          - Neutral optional applicant notices; no unverified whitelist promises.
+          - Java acceptance paused until the website's current whitelist target is verified; Bedrock acceptance remains blocked through the old Java-only API.
+          
+          Upgrade with Node.js 22 or 24. Back up and preserve your .env and data/posted-applications.json, run npm ci and npm test, then npm start. Read the migration instructions in README.md. The live Discord server, website, and Minecraft network have not been changed or tested by this release.
+          EOF
+          gh release create v2.0.0 --target '43e33a8f6f1e9182028027f721af369c72eebebe' --title 'Eloadoa Network Bot v2.0.0' --notes-file RELEASE_NOTES.md
