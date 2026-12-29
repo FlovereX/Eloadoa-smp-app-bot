@@ -29,7 +29,7 @@ export function acceptanceProblem(application, config) {
   if (application.edition !== "java") {
     return "Bedrock and other non-Java acceptance is disabled here because the website still uses a Java-only whitelist. Staff must verify the correct Floodgate identity before enabling this workflow.";
   }
-  if (!config.javaAcceptance) return "Java acceptance is paused. Verify the website's whitelist target for the new network, then set SMP_ENABLE_JAVA_ACCEPTANCE=true.";
+  if (!config.javaAcceptance) return "Java acceptance is paused. Verified admission and whitelist grants are not enabled.";
   if (!/^[A-Za-z0-9_]{3,16}$/.test(application.minecraftUsername || "")) return "The Java username is invalid; verify it before accepting.";
   return null;
 }

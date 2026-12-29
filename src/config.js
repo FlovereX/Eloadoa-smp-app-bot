@@ -59,13 +59,21 @@ export function loadConfig(env = process.env) {
   const bridgeSecret = env.SMP_BRIDGE_SECRET?.trim() || "";
   if (bridgeEnabled && (!privateIpv4(bridgeBind) && bridgeBind !== "0.0.0.0" || !/^[0-9a-f]{64}$/i.test(bridgeSecret) || bridgeAllowedIp && !privateIpv4(bridgeAllowedIp))) throw new Error("Bridge requires a private bind, 64 hexadecimal secret characters, and optional private allowed IP");
   if (bridgeEnabled && !bridgeBind.startsWith("127.") && !bridgeAllowedIp) throw new Error("Non-loopback bridge binding requires SMP_BRIDGE_ALLOWED_IP");
+  const verificationEnabled = bool("SMP_VERIFY_BRIDGE_ENABLED");
+  const verificationIp = env.SMP_VERIFY_BRIDGE_ALLOWED_IP?.trim() || "";
+  const verificationSecret = env.SMP_VERIFY_BRIDGE_SECRET?.trim() || "";
+  if (verificationEnabled && (!bridgeEnabled || !bridgeAllowedIp || !privateIpv4(verificationIp) ||
+      verificationIp === bridgeAllowedIp || !/^[0-9a-f]{64}$/i.test(verificationSecret) ||
+      verificationSecret.toLowerCase() === bridgeSecret.toLowerCase())) {
+    throw new Error("Verification bridge requires the existing bridge, distinct exact private source IPs and a separate 64-character hexadecimal secret");
+  }
   if (bridgeEnabled && bool("SMP_ENABLE_JAVA_ACCEPTANCE")) throw new Error("Legacy acceptance cannot be enabled with verified account linking. Keep SMP_ENABLE_JAVA_ACCEPTANCE=false.");
   return Object.freeze({
     token: required("DISCORD_BOT_TOKEN"), guildId: id("SMP_BOT_GUILD_ID"),
     channelId: id("SMP_BOT_CHANNEL_ID"), staffRoleId: id("SMP_BOT_STAFF_ROLE_ID", true),
     apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, queryHost, queryPort: port("SMP_STATUS_QUERY_PORT", javaPort), pollMs, statusChannelId, statusIntervalMs,
     statusStateFile: env.SMP_STATUS_STATE_FILE || fileURLToPath(new URL("../data/status-message.json", import.meta.url)),
-    announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191),
+    announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
     linkFile: env.SMP_LINK_STATE_FILE || fileURLToPath(new URL("../data/account-links.json", import.meta.url)),
     eventsFile: env.SMP_EVENTS_STATE_FILE || fileURLToPath(new URL("../data/milestones.json", import.meta.url)),
     // Site still uses its old whitelist target. Do not enable acceptance until an operator checks it.

@@ -40,7 +40,7 @@ export function reviewPayload(a, config, decidedBy) {
   const deny = new ButtonBuilder().setCustomId("smp_deny_" + a.id).setLabel("Deny").setStyle(ButtonStyle.Danger).setDisabled(disabled);
   const embed = reviewEmbed(a, decidedBy);
   if (!disabled && (a.edition !== "java" || !config.javaAcceptance)) {
-    embed.addFields(field("Acceptance paused", a.edition !== "java" ? "Manual identity and whitelist review required for Bedrock." : "Staff: verify the new whitelist target and enable Java acceptance."));
+    embed.addFields(field("Acceptance paused", a.edition !== "java" ? "Manual identity and whitelist review required for Bedrock." : "Automatic grants remain disabled while verified admission is being built."));
   }
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(accept, deny)], allowedMentions: NO_MENTIONS };
 }

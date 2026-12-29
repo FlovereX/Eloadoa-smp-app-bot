@@ -100,3 +100,42 @@ test("milestone publisher establishes baseline and persists phase and guild even
   await build()();assert.equal(sends.length,1);
   const missing={...next,guilds:null,foreman:null};assert.deepEqual(compareMilestones({schema:1,phase:2,guilds:[[guild,5]],guildsInitialized:true},missing).events,[]);
 });
+
+test("verification requires enabled SMP bridge, distinct IPs and independent secrets",()=>{
+  const valid={...env,SMP_BRIDGE_ENABLED:"true",SMP_BRIDGE_BIND:"127.0.0.1",SMP_BRIDGE_ALLOWED_IP:"127.0.0.1",SMP_BRIDGE_SECRET:secret,
+    SMP_VERIFY_BRIDGE_ENABLED:"true",SMP_VERIFY_BRIDGE_ALLOWED_IP:"127.0.0.2",SMP_VERIFY_BRIDGE_SECRET:"b".repeat(64)};
+  assert.equal(loadConfig(valid).verificationEnabled,true);
+  for(const invalid of [{SMP_BRIDGE_ENABLED:"false"},{SMP_BRIDGE_ALLOWED_IP:""},{SMP_VERIFY_BRIDGE_ALLOWED_IP:"127.0.0.1"},{SMP_VERIFY_BRIDGE_ALLOWED_IP:"8.8.8.8"},{SMP_VERIFY_BRIDGE_SECRET:secret.toUpperCase()},{SMP_VERIFY_BRIDGE_SECRET:"bad"}]){
+    assert.throws(()=>loadConfig({...valid,...invalid}));
+  }
+});
+
+test("verification-only source cannot submit SMP snapshots or sign on behalf of SMP",async t=>{
+  const {request}=await import("node:http");
+  const links=createLinks(path.join(temp(t),"links.json"),Date.now,()=>"abcd1234ef56");
+  const snapshots=createSnapshots(), verifySecret="b".repeat(64);
+  const server=startBridge({config:{bridgeBind:"127.0.0.1",bridgePort:0,bridgeSecret:secret,bridgeAllowedIp:"127.0.0.1",
+    verificationEnabled:true,verificationIp:"127.0.0.2",verificationSecret:verifySecret},snapshots,links,log});
+  await once(server,"listening");t.after(()=>new Promise(r=>server.close(r)));
+  let i=0;
+  function post(route,data,source,key){
+    const body=JSON.stringify(data),time=String(Math.floor(Date.now()/1000)),nonce=String(++i).padStart(32,"0");
+    return new Promise((resolve,reject)=>{
+      const req=request({hostname:"127.0.0.1",port:server.address().port,path:route,method:"POST",localAddress:source,headers:{
+        "content-type":"application/json","x-eloadoa-timestamp":time,"x-eloadoa-nonce":nonce,"x-eloadoa-signature":sign(key,"POST",route,time,nonce,body)
+      }},res=>{
+        let body="";res.setEncoding("utf8");res.on("data",c=>body+=c);res.on("end",()=>resolve({status:res.statusCode,body:JSON.parse(body)}));
+      });req.on("error",reject);req.end(body);
+    });
+  }
+  const route="/bridge/v1/verify-link",payload={code:links.issue(discord).code,uuid:player,name:"JavaPlayer"};
+  assert.equal((await post(route,payload,"127.0.0.1",verifySecret)).status,403);
+  assert.equal((await post(route,payload,"127.0.0.2",secret)).status,401);
+  assert.equal((await post("/bridge/v1/snapshot",snapshot(Date.now()),"127.0.0.2",secret)).status,403);
+  assert.equal((await post("/bridge/v1/link",payload,"127.0.0.2",verifySecret)).status,403);
+  assert.equal(snapshots.get(),null);
+  assert.deepEqual(await post(route,payload,"127.0.0.2",verifySecret),{status:200,body:{kind:"success"}});
+  assert.deepEqual(await post(route,payload,"127.0.0.2",verifySecret),{status:200,body:{kind:"invalid"}});
+  assert.equal(links.get(discord).uuid,player);
+  assert.equal((await post("/bridge/v1/snapshot",snapshot(Date.now()),"127.0.0.1",secret)).status,200);
+});

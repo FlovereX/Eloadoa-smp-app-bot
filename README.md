@@ -135,3 +135,7 @@ After deploying, check:
 - /applications as staff and as a regular member, including outside the private channel.
 - A disposable pending test application: review, deny with a reason, restart and confirm no duplicate card.
 - Keep legacy acceptance disabled when using verified linking. Do not expose Bedrock acceptance through the old website endpoint.
+
+## Verification-only server (2.3.0)
+
+An optional separately authenticated Paper server lets new applicants link their accounts without entering survival. See [verification setup](bridge/VERIFICATION.md). Linking is not staff approval or a whitelist grant. Keep legacy Java acceptance paused.

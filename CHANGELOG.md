@@ -1,3 +1,9 @@
+## 2.3.0
+
+- Add a verification-only private bridge route, isolated with its own IP and HMAC secret.
+- Add a Paper verification mode that links identities without transmitting SMP snapshots.
+- Keep automatic access grants paused.
+
 # Changelog
 
 ## 2.2.0
