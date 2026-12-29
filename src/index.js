@@ -10,6 +10,7 @@ import { foremanLive, guildLive } from "./live-ui.js";
 import { createStatusBoard, loadBoardState, saveBoardState } from "./status-board.js";
 import { createReviewService, hasReviewPermission, privateReviewChannel, applicationMessageId, parseReviewAction } from "./review.js";
 import { createPoller } from "./poller.js";
+import { createPrivacyRequests, myDataPayload, parsePrivacyAction, policyPayload } from "./privacy.js";
 import { denyModal, reviewPayload, publicCommand, queuePayload, slashCommands, NO_MENTIONS } from "./ui.js";
 
 let config, state;
@@ -42,6 +43,7 @@ async function getChannel() {
   }
   return channel;
 }
+const privacyRequests = createPrivacyRequests({getChannel,config,botId:()=>client.user.id});
 async function getStatusChannel() {
   const channel = await client.channels.fetch(config.statusChannelId, { force: true });
   if (!channel || channel.guild?.id !== config.guildId || !channel.isTextBased() || channel.isThread() || channel.id === config.channelId) throw new Error("Invalid status channel");
@@ -112,6 +114,21 @@ async function onInteraction(interaction) {
       return interaction.editReply(queuePayload(await api.list()));
     }
     if (!slashCommands.some(c => c.name === name)) return;
+    if (["terms","privacy","support"].includes(name)) return interaction.reply({...policyPayload(name,config),flags:MessageFlags.Ephemeral});
+    if (name==="mydata") return interaction.reply({...myDataPayload(interaction.user.id,links),flags:MessageFlags.Ephemeral});
+    if (name==="datarequest") {
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      const result=await privacyRequests.submit({userId:interaction.user.id,kind:interaction.options.getString("type",true),confirmed:interaction.options.getBoolean("confirm",true)});
+      const messages={
+        cancelled:"Request cancelled. No information was sent.",
+        invalid:"Choose a valid request type.",
+        rate:"Please wait before submitting another request. If urgent, contact Eloadoa staff privately.",
+        unavailable:"The private staff request channel is unavailable. Contact an administrator privately; no request card was sent.",
+        submitted:"Your request was sent to authorized reviewers in the private staff channel. Reference: "+result.requestId+". Staff must verify your identity and handle the request manually. Do not send passwords or login codes.",
+        uncertain:"Discord did not confirm delivery. Contact staff privately with reference "+result.requestId+" instead of immediately retrying."
+      };
+      return interaction.editReply({content:messages[result.kind],allowedMentions:NO_MENTIONS});
+    }
     if (["link","linked","unlink"].includes(name)) {
       if(!links)return reply("Minecraft linking is not configured yet.");
       if(name==="linked"){
@@ -140,6 +157,21 @@ async function onInteraction(interaction) {
       return interaction.editReply(publicCommand(name, config, await status()));
     }
     return interaction.reply({ ...publicCommand(name, config), flags: MessageFlags.Ephemeral });
+  }
+  if (interaction.isButton()) {
+    const requestId=parsePrivacyAction(interaction.customId);
+    if(requestId){
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      const result=await privacyRequests.close(interaction,requestId);
+      const messages={
+        forbidden:"Only authorized reviewers may remove a request from the private staff channel.",
+        invalid:"Open the original privacy request card.",
+        busy:"Another reviewer is currently removing this card.",
+        removed:"Request card removed. This action did not delete or correct any website or Minecraft record.",
+        uncertain:"The card removal was not confirmed. Check the staff channel before retrying."
+      };
+      return interaction.editReply({content:messages[result.kind],allowedMentions:NO_MENTIONS});
+    }
   }
   if (!interaction.isButton() && !interaction.isModalSubmit()) return;
   const action = parseReviewAction(interaction.customId);
