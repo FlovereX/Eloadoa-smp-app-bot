@@ -1,11 +1,20 @@
-import { EmbedBuilder } from "discord.js";
+import { EmbedBuilder, escapeMarkdown } from "discord.js";
 export function reviewNotice(a){
   const accepted=a.status==="accepted";
-  return {embeds:[new EmbedBuilder().setColor(accepted?0x45bb78:0xd65b65)
+  const embed=new EmbedBuilder().setColor(accepted?0x45bb78:0xd65b65)
     .setTitle(accepted?"Eloadoa SMP application accepted":"Eloadoa SMP application update")
     .setDescription(accepted?"Your application has been approved. Staff still need to verify your Minecraft ownership and confirm whitelist access before you can join.":"Your application was not accepted. Contact staff privately if you have questions.")
     .addFields({name:"Next steps",value:"Use /application in the Eloadoa Discord to check your current review status."})
-    .setFooter({text:"Eloadoa Network · Review status only"})],allowedMentions:{parse:[]}};
+    .setFooter({text:"Eloadoa Network · Review status only"});
+  if(!accepted&&a.denyReason)embed.addFields({name:"Reason",value:escapeMarkdown(String(a.denyReason).slice(0,500)).slice(0,1024)||"Not provided"});
+  const time=Date.parse(a.reapplyAfter);
+  if(!accepted&&Number.isFinite(time))embed.addFields({name:"Reapply after",value:`<t:${Math.floor(time/1000)}:F> (<t:${Math.floor(time/1000)}:R>)`});
+  return {embeds:[embed],allowedMentions:{parse:[]}};
+}
+export function informationNotice(a){
+  return {embeds:[new EmbedBuilder().setColor(0xe0ad42).setTitle("Eloadoa SMP needs more information")
+    .setDescription("Staff have requested more information. Use /application to read the question and /applicationreply to respond privately in the Eloadoa Discord.")
+    .addFields({name:"Reference",value:a.id})],allowedMentions:{parse:[]}};
 }
 // Only grant a cosmetic role. Never grant a role that carries guild permissions or
 // an explicit channel override. Manual removals are not reversed within this process.

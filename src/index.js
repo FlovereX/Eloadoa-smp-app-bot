@@ -2,10 +2,10 @@ import "dotenv/config";
 import { createAccessQueue, appendAudit } from "./access.js";
 import { createAccessInteraction, sendWelcome } from "./access-ui.js";
 import { createGrantStore, createApplicationAccess, createApplicationAccessInteraction } from "./application-access.js";
-import { reviewNotice, createApprovedRoleSync } from "./onboarding.js";
+import { reviewNotice, informationNotice, createApprovedRoleSync } from "./onboarding.js";
 import { Client, GatewayIntentBits, MessageFlags, Events, PermissionsBitField } from "discord.js";
 import { loadConfig } from "./config.js";
-import { createSiteApi, CLAIM_CODE } from "./site-api.js";
+import { createSiteApi, CLAIM_CODE, APPLICATION_ID } from "./site-api.js";
 import { loadState, saveState } from "./state.js";
 import { createStatusService } from "./minecraft.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
@@ -15,7 +15,7 @@ import { createStatusBoard, loadBoardState, saveBoardState } from "./status-boar
 import { createReviewService, hasReviewPermission, privateReviewChannel, applicationMessageId, parseReviewAction } from "./review.js";
 import { createPoller } from "./poller.js";
 import { createPrivacyRequests, myDataPayload, parsePrivacyAction, policyPayload } from "./privacy.js";
-import { denyModal, reviewPayload, publicCommand, queuePayload, slashCommands, NO_MENTIONS, ownApplicationsPayload } from "./ui.js";
+import { denyModal, moderationModal, cooldownText, reviewPayload, publicCommand, queuePayload, slashCommands, NO_MENTIONS, ownApplicationsPayload } from "./ui.js";
 
 let config, state;
 try {
@@ -97,7 +97,7 @@ async function handleDecision(interaction, id, status, reason) {
   const result = await review.decide(id, status, reason, interaction.user.id);
   if (result.kind === "busy") return interaction.editReply("Another reviewer is processing this application.");
   if (result.kind === "missing") return interaction.editReply("This application no longer exists on the website.");
-  if (result.kind === "blocked") return interaction.editReply(result.problem);
+  if (result.kind === "blocked") { poller.requestSync(); return interaction.editReply(result.problem || "Website blocked this decision. Check claim status, outstanding information, and reapplication cooldown."); }
   if (result.kind === "uncertain") {
     return interaction.editReply("The website did not confirm the decision. Check its reviewer portal before retrying. No notification was sent.");
   }
@@ -123,6 +123,15 @@ async function onInteraction(interaction) {
   const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
   if (interaction.isChatInputCommand()) {
     const name = interaction.commandName;
+    if (name === "applicationreply") {
+      if(interaction.user.bot)return reply("This command is for applicants.");
+      const id=interaction.options.getString("reference",true).trim(), text=interaction.options.getString("response",true).trim();
+      if(!APPLICATION_ID.test(id)||!text||text.length>500)return reply("Use the application reference from /application and enter a response up to 500 characters.");
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      const result=await api.moderate(id,"reply",text,interaction.user.id);
+      if(result.kind!=="success")return interaction.editReply("No unanswered information request is available for this application on your account.");
+      poller.requestSync();return interaction.editReply("Response submitted. Staff will see it on the existing review card.");
+    }
     if (name === "claimapplication" || name === "application") {
       if (interaction.user.bot) return reply("This command is for applicants.");
       if (name === "claimapplication") {
@@ -131,8 +140,10 @@ async function onInteraction(interaction) {
         if (!allowClaim(interaction.user.id)) return reply("Please wait a few seconds before trying another code.");
         await interaction.deferReply({flags:MessageFlags.Ephemeral});
         const result=await api.claim(interaction.user.id,code);
+        if(result.kind==="cooldown")return interaction.editReply("You have an active reapplication cooldown. You can reapply after "+cooldownText(result.reapplyAfter)+". Use /application for your previous decision.");
+        if(result.kind==="pending_exists")return interaction.editReply("You already have a pending application. Use /application to check it.");
         if(result.kind!=="claimed") return interaction.editReply({content:"This code is invalid, expired or already used. Check /application or contact staff privately.",allowedMentions:NO_MENTIONS});
-        return interaction.editReply({...ownApplicationsPayload([result.application]),content:"Application claimed successfully. Use /application to check your status."});
+        return interaction.editReply({...ownApplicationsPayload([result.application]),content:"Application claimed successfully. Your application is ready for staff review. Use /application to check your status."});
       }
       await interaction.deferReply({flags:MessageFlags.Ephemeral});
       return interaction.editReply(ownApplicationsPayload(await api.own(interaction.user.id)));
@@ -212,12 +223,34 @@ async function onInteraction(interaction) {
   if (!action) return;
   if (!hasReviewPermission(interaction, config) || !privateReviewChannel(interaction.channel, config)) return reply("This action is restricted to staff in the private review channel.");
   if (interaction.isModalSubmit()) {
-    if (action.action !== "deny_reason" || !interaction.isFromMessage()) return reply("Open the denial form from a review card.");
-  } else if (action.action === "deny_reason" || interaction.component.disabled) {
+    if (!["deny_reason","note_input","request_input"].includes(action.action) || !interaction.isFromMessage()) return reply("Open the form from a review card.");
+  } else if (["deny_reason","note_input","request_input"].includes(action.action) || interaction.component.disabled) {
     return reply("This action is no longer available.");
   }
   if (applicationMessageId(interaction.message, client.user.id) !== action.id) return reply("Use the original application review card.");
   if (interaction.isButton() && action.action === "deny") return interaction.showModal(denyModal(action.id));
+  if (interaction.isButton() && ["note","request"].includes(action.action)) return interaction.showModal(moderationModal(action.id,action.action));
+  if (action.action === "refresh") {
+    await interaction.deferReply({flags:MessageFlags.Ephemeral});
+    const a=await api.get(action.id);
+    if(!a){poller.requestSync();return interaction.editReply("Application no longer exists. Reconciliation queued.");}
+    await interaction.message.edit(reviewPayload(a,config,undefined,accessView(a)));
+    return interaction.editReply("Review card refreshed from the website.");
+  }
+  if (["note_input","request_input"].includes(action.action)) {
+    const text=interaction.fields.getTextInputValue("text").trim();
+    if(!text||text.length>500)return reply("Enter up to 500 characters.");
+    await interaction.deferReply({flags:MessageFlags.Ephemeral});
+    const mode=action.action==="note_input"?"note":"request";
+    const result=await api.moderate(action.id,mode,text,interaction.user.id);
+    if(result.kind!=="success")return interaction.editReply("Action unavailable. Refresh the card: the notes may be full, the applicant unclaimed, or an unanswered request already exists.");
+    poller.requestSync();
+    await interaction.message.edit(reviewPayload(result.application,config,undefined,accessView(result.application))).catch(()=>{});
+    if(mode==="request"&&config.notifyApplicants&&result.application.discordUserId){
+      try{const user=await client.users.fetch(result.application.discordUserId);if(!user.bot)await user.send(informationNotice(result.application));}catch{}
+    }
+    return interaction.editReply(mode==="note"?"Private note saved on the website.":"Information requested. The applicant can answer privately with /applicationreply.");
+  }
   const decision = action.action === "accept" ? "accepted" : "denied";
   const reason = interaction.isModalSubmit() ? interaction.fields.getTextInputValue("reason").trim().slice(0, 500) : undefined;
   return handleDecision(interaction, action.id, decision, reason);
