@@ -1,4 +1,4 @@
-# Eloadoa Network Bot — Terms of Service
+# Eloadoa Network Bot: Terms of Service
 
 **Effective date:** December 28, 2026
 
