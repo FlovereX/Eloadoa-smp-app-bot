@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { APPLICATION_ID } from "./site-api.js";
 
-const STATUS = new Set(["pending", "accepted", "denied", "legacy", "removed"]);
+const STATUS = new Set(["pending", "accepted", "denied", "legacy", "removed", "deleted", "posting"]);
 export function loadState(file) {
   let input;
   try { input = JSON.parse(fs.readFileSync(file, "utf8")); }
@@ -21,7 +21,8 @@ export function loadState(file) {
     if (!Array.isArray(row) || row.length !== 2) throw new Error("Invalid application state record");
     const [id, record] = row;
     if (!APPLICATION_ID.test(id || "") || state.has(id) || !record || !STATUS.has(record.status) ||
-      (record.messageId !== null && !/^\d{17,20}$/.test(record.messageId || ""))) {
+      (record.messageId !== null && !/^\d{17,20}$/.test(record.messageId || "")) ||
+      (["posting","deleted"].includes(record.status) && record.messageId !== null)) {
       throw new Error("Invalid application state record");
     }
     state.set(id, { messageId: record.messageId, status: record.status });

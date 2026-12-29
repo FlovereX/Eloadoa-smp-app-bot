@@ -137,6 +137,11 @@ async function onInteraction(interaction) {
       await interaction.deferReply({flags:MessageFlags.Ephemeral});
       return interaction.editReply(ownApplicationsPayload(await api.own(interaction.user.id)));
     }
+    if (name === "applicationsync") {
+      if (!hasReviewPermission(interaction, config) || !privateReviewChannel(interaction.channel, config)) return reply("Use this command in the private review channel with a staff role.");
+      poller.requestSync();
+      return reply("Application card reconciliation queued for the next poll. Existing decisions, account links and whitelist grants will not be changed. Large queues may take several polling cycles.");
+    }
     if (name === "applications") {
       if (!hasReviewPermission(interaction, config) || !privateReviewChannel(interaction.channel, config)) return reply("Use this command in the private review channel with a staff role.");
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });

@@ -16,7 +16,7 @@ This policy describes how the Eloadoa Network team, with FlovereX as technical m
 | Staff access management (optional) | Staff Discord ID, exact Minecraft UUID and edition, action, optional application reference, request ID, timestamps and outcomes. Used to audit confirmed manual whitelist requests. |
 | Operations and security | Limited technical logs, status message identifiers, timestamps, error information, and connection information necessary to operate and protect the bot and its integrations. |
 
-The bot does not request Discord or Minecraft passwords, payment information, or identity documents. Do not include sensitive personal information in free-text application answers or support requests. It does not collect ordinary Discord chat as a general-purpose message archive. It may retrieve a limited amount of history in the private review channel to recover bot-created application cards.
+The bot does not request Discord or Minecraft passwords, payment information, or identity documents. Do not include sensitive personal information in free-text application answers or support requests. It does not collect ordinary Discord chat as a general-purpose message archive. It may retrieve paginated message history from the configured private review channel to locate and recover its own application cards, including older cards after an update. Recovery retains only matching application and message identifiers, not a separate archive of message contents.
 
 ## 2. How information is used
 

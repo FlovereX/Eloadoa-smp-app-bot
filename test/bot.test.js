@@ -148,7 +148,7 @@ test("all review embeds obey Discord text limits even for long input; pending an
   assert.deepEqual(payload.allowedMentions.parse,[]);
 });
 test("every new Discord command produces serializable embeds with correct guide and status", () => {
-  assert.equal(slashCommands.length,18);
+  assert.equal(slashCommands.length,19);
   for (const command of slashCommands) {
     const payload=command.name==="applications"?queuePayload([app]):publicCommand(command.name,config,{reachable:true,online:4,max:20,latency:100});
     assert.ok(payload.embeds[0].toJSON().title);
@@ -197,7 +197,7 @@ function fakeChannel() {
       async edit(p){edits++;this.embeds=(p.embeds||[]).map(e=>e.toJSON());this.last=p;return this;}};
   }
   const channel={cards,card,get sends(){return sends;},get edits(){return edits;},get historyCalls(){return historyCalls;},
-    messages:{async fetch(arg){if(typeof arg==="object"){historyCalls++;return cards;}if(!cards.has(arg))throw Object.assign(new Error("not found"),{code:10008});return cards.get(arg);}},
+    messages:{async fetch(arg){if(typeof arg==="object"&&!arg.message){historyCalls++;return cards;}if(arg?.message)arg=arg.message;if(!cards.has(arg))throw Object.assign(new Error("not found"),{code:10008});return cards.get(arg);}},
     async send(payload){sends++;const m=card(payload,String(BigInt(msgId)+BigInt(sends)));cards.set(m.id,m);return m;}};
   return channel;
 }
@@ -229,18 +229,25 @@ test("overlapping polls do not issue duplicate list requests", async () => {
   assert.equal(calls,1);
   assert.equal(channel.sends,1);
 });
-test("a failed state write leaves the previous state intact and recovers the sent card without reposting", async () => {
+test("failed posting reservation blocks send and a failed final state write recovers without duplication", async () => {
   const channel=fakeChannel(),state=new Map();
-  let fail=true;
-  const poller=createPoller({api:{list:async()=>[app]},getChannel:async()=>channel,botId:()=>botId,state,persist:()=>{if(fail)throw new Error("disk full");},config,log:{error(){},info(){}}});
+  let stage="reserve";
+  const poller=createPoller({api:{list:async()=>[app]},getChannel:async()=>channel,botId:()=>botId,state,persist:()=>{
+    if(stage==="reserve"||(stage==="final"&&state.get(id)?.messageId))throw new Error("disk full");
+  },config,log:{error(){},info(){}}});
+  await poller.poll();
+  assert.equal(channel.sends,0);
+  assert.equal(state.has(id),false);
+  stage="final";
   await poller.poll();
   assert.equal(channel.sends,1);
-  assert.equal(state.has(id),false);
-  fail=false;
+  assert.deepEqual(state.get(id),{messageId:null,status:"posting"});
+  stage="ok";
   await poller.poll();
   assert.equal(channel.sends,1);
   assert.equal(state.get(id).status,"pending");
 });
+
 test("existing pending cards get refreshed on restart for review-only acceptance", async () => {
   const channel=fakeChannel(),state=new Map([[id,{messageId:msgId,status:"pending"}]]);
   const original=channel.card(reviewPayload(app,config));channel.cards.set(msgId,original);
