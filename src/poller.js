@@ -1,11 +1,12 @@
 import { applicationMessageId } from "./review.js";
 import { reviewPayload, NO_MENTIONS } from "./ui.js";
 
-export function createPoller({ api, getChannel, botId, state, persist, config, log = console }) {
+export function createPoller({ api, getChannel, botId, state, persist, config, notify = async () => {}, log = console }) {
   let running = false;
-  const synced = new Set();
+  const synced = new Map();
+  const signature = a => JSON.stringify([a.status, a.discordUserId ?? null, a.updatedAt ?? null]);
   let lastFailure;
-  function record(id, messageId, status) {
+  function record(id, messageId, status, application) {
     const previous = state.get(id);
     state.set(id, { messageId, status });
     try { persist(); }
@@ -13,7 +14,7 @@ export function createPoller({ api, getChannel, botId, state, persist, config, l
       if (previous) state.set(id, previous); else state.delete(id);
       throw error;
     }
-    synced.add(id);
+    if (application) synced.set(id, signature(application));
   }
   async function poll() {
     if (running) return;
@@ -40,7 +41,7 @@ export function createPoller({ api, getChannel, botId, state, persist, config, l
           const message = existing
             ? await existing.edit(reviewPayload(a, config))
             : await channel.send(reviewPayload(a, config));
-          record(a.id, message.id, a.status);
+          record(a.id, message.id, a.status, a);
           operations++;
           continue;
         }
@@ -48,13 +49,13 @@ export function createPoller({ api, getChannel, botId, state, persist, config, l
           const existing = recovered.get(a.id);
           if (existing) {
             await existing.edit(reviewPayload(a, config));
-            record(a.id, existing.id, a.status);
+            record(a.id, existing.id, a.status, a);
             operations++;
           }
           // Legacy IDs that cannot be found are intentionally not reposted.
           continue;
         }
-        if (entry.status === a.status && (a.status !== "pending" || synced.has(a.id))) continue;
+        if (entry.status === a.status && synced.get(a.id) === signature(a)) continue;
         const message = await channel.messages.fetch(entry.messageId).catch(error => {
           if (error.code === 10008) return null;
           throw error;
@@ -64,7 +65,12 @@ export function createPoller({ api, getChannel, botId, state, persist, config, l
           record(a.id, null, "legacy");
         } else if (applicationMessageId(message, botId()) === a.id) {
           await message.edit(reviewPayload(a, config));
-          record(a.id, message.id, a.status);
+          record(a.id, message.id, a.status, a);
+          // Persist the transition before sending a best-effort DM. No historic
+          // notifications, retries or username matching; users can query status.
+          if (entry.status === "pending" && a.status !== "pending" && a.discordUserId && config.notifyApplicants) {
+            try { await notify(a); } catch { log.info("An applicant DM could not be delivered."); }
+          }
         } else {
           throw new Error("Stored application message does not belong to the bot");
         }

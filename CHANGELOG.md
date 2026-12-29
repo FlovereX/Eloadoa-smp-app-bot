@@ -1,3 +1,9 @@
+## 2.5.0
+
+- Claim website applications with a private, single-use receipt and check status in Discord.
+- Review Java and Bedrock applications via a review-only API; never grant whitelist access.
+- Synchronize claimed account labels and decision cards. Optional DMs use claimed Discord IDs only.
+
 ## 2.4.0
 
 - Add the verification-only Paper menu, live signed link-status checks, and ordinary Velocity transfer requests.

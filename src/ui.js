@@ -1,4 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder } from "discord.js";
+import { acceptanceProblem } from "./review.js";
 export const NO_MENTIONS = { parse: [], repliedUser: false };
 export const GOLD = 0xe0ad42, GREEN = 0x45bb78, PURPLE = 0xa68bea;
 export function clip(value, length = 1024) {
@@ -20,7 +21,8 @@ export function reviewEmbed(a, decidedBy) {
     .addFields(
       applicantField("Minecraft", a.minecraftUsername, true, 100),
       field("Edition", ({ java: "Java Edition", bedrock: "Bedrock Edition", cracked: "Unsupported" })[a.edition], true, 100),
-      applicantField("Discord", a.discordUsername, true, 100),
+      applicantField("Discord (self-reported)", a.discordUsername, true, 100),
+      field("Discord account", a.discordUserId ? "Claimed · " + a.discordUserId : "Unclaimed", true, 100),
       field("Age", a.age, true, 40),
       applicantField("Discovery", a.howHeard, false, 350),
       applicantField("Why join?", a.reason, false, 850),
@@ -36,12 +38,10 @@ export function reviewEmbed(a, decidedBy) {
 export function reviewPayload(a, config, decidedBy) {
   const disabled = a.status !== "pending";
   const accept = new ButtonBuilder().setCustomId("smp_accept_" + a.id).setLabel("Accept").setStyle(ButtonStyle.Success)
-    .setDisabled(disabled || a.edition !== "java" || !config.javaAcceptance || !/^[A-Za-z0-9_]{3,16}$/.test(a.minecraftUsername || ""));
+    .setDisabled(disabled || Boolean(acceptanceProblem(a)));
   const deny = new ButtonBuilder().setCustomId("smp_deny_" + a.id).setLabel("Deny").setStyle(ButtonStyle.Danger).setDisabled(disabled);
   const embed = reviewEmbed(a, decidedBy);
-  if (!disabled && (a.edition !== "java" || !config.javaAcceptance)) {
-    embed.addFields(field("Acceptance paused", a.edition !== "java" ? "Manual identity and whitelist review required for Bedrock." : "Automatic grants remain disabled while verified admission is being built."));
-  }
+  if (!disabled) embed.addFields(field("Access", "Review only. Staff must separately verify Minecraft identity and manage the whitelist."));
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(accept, deny)], allowedMentions: NO_MENTIONS };
 }
 export function denyModal(id) {
@@ -56,6 +56,7 @@ const commands = [
   ["foreman", "Learn about the Eloadoa community project"],
   ["guilds", "Learn about guilds, friends, parties and profiles"],
   ["applications", "Staff: view the application queue"],
+  ["application", "Privately check your claimed SMP application status"],
   ["help", "Show Eloadoa Network bot commands"],
   ["link", "Generate a private code to link your Minecraft account"],
   ["linked", "Show your linked Minecraft account"],
@@ -66,6 +67,8 @@ const commands = [
 ];
 export const slashCommands = [
   ...commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON()),
+  new SlashCommandBuilder().setName("claimapplication").setDescription("Privately claim your website application")
+    .addStringOption(o=>o.setName("code").setDescription("Your private one-time code from the website").setRequired(true).setMinLength(32).setMaxLength(32)).toJSON(),
   new SlashCommandBuilder().setName("unlink").setDescription("Remove your Minecraft account link").addBooleanOption(o=>o.setName("confirm").setDescription("Confirm that you want to unlink").setRequired(true)).toJSON(),
   new SlashCommandBuilder().setName("datarequest").setDescription("Send a private data request to Eloadoa staff")
     .addStringOption(o=>o.setName("type").setDescription("What do you want staff to review?").setRequired(true).addChoices({name:"Access my data",value:"access"},{name:"Correct my data",value:"correction"},{name:"Delete my data",value:"deletion"}))
@@ -95,7 +98,7 @@ export function publicCommand(name, config, status) {
         field("Response time", String(status.latency) + " ms", true));
       embed.addFields(field("Bedrock", "Bedrock connectivity is not checked by the Java status query."), field("Seven Crowns", "On hold")); break;
     case "apply":
-      embed.setTitle("Apply to Eloadoa SMP").setDescription("Complete the application, agree to the rules, and wait for staff review. Java and Bedrock identities must be verified by staff; cracked accounts are not supported.");
+      embed.setTitle("Apply to Eloadoa SMP").setDescription("Complete the application, then use /claimapplication with the code shown on the site. Use /application to check progress. Staff verify Minecraft identity separately.");
       components = [linkRow([["Application", config.site + "/eloadoa-smp"], ["Server rules", config.site + "/eloadoa-smp/rules"]])]; break;
     case "foreman":
       embed.setTitle("Community Foreman").setColor(GREEN).setDescription("Work together to expand Eloadoa's spawn and market through five community phases.")
@@ -109,7 +112,7 @@ export function publicCommand(name, config, status) {
           field("Bedrock", "Unlinked Bedrock usernames have a dot prefix. Use the exact in-game name when inviting.")); break;
     default:
       embed.setTitle("Eloadoa Network").setDescription("Your Discord guide to the Minecraft network.")
-        .addFields(field("Get started", "**/connect** · **/apply** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue (staff channel only)")); break;
+        .addFields(field("Get started", "**/connect** · **/apply** · **/claimapplication** · **/application** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue (staff channel only)")); break;
   }
   return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
 }
@@ -121,4 +124,11 @@ export function queuePayload(applications) {
   if (pending.length) embed.setDescription(pending.slice(0, 10).map(a => "• " + escapeMarkdown(clip(a.minecraftUsername, 40)) + " · " + (a.edition === "bedrock" ? "Bedrock" : "Java/other")).join("\n") + (pending.length > 10 ? "\n… and " + (pending.length - 10) + " more." : ""));
   else embed.setDescription("No pending applications.");
   return { embeds: [embed], allowedMentions: NO_MENTIONS };
+}
+
+export function ownApplicationsPayload(applications) {
+  const embed = new EmbedBuilder().setTitle("Your SMP applications").setColor(GOLD)
+    .setDescription(applications.length ? "Review status only. Acceptance does not grant Minecraft access." : "No claimed applications. After applying on the website, use /claimapplication with your private code. For older or expired applications, contact staff privately.");
+  for (const a of applications.slice(0,10)) embed.addFields(applicantField(a.status === "accepted" ? "Accepted" : a.status === "denied" ? "Denied" : "Pending", clip(a.minecraftUsername, 64) + " · " + (a.edition === "bedrock" ? "Bedrock" : "Java/other") + "\nReference: " + a.id, false, 150));
+  return {embeds:[embed],allowedMentions:NO_MENTIONS};
 }
