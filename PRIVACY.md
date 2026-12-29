@@ -1,0 +1,70 @@
+# Eloadoa Network Bot — Privacy Policy
+
+**Effective date:** December 28, 2026
+
+This policy describes how the Eloadoa Network team, with FlovereX as technical maintainer, handles information through the Eloadoa Network Discord application (also known as the Eloadoa SMP Application Bot), its application-review integration, and its optional Minecraft bridge. It covers the bot, not all data processed by Discord, Minecraft, or other Eloadoa services.
+
+## 1. Information we process
+
+| Category | Information and purpose |
+| --- | --- |
+| Discord interactions | Discord account ID, username, server and channel IDs, relevant permissions or reviewer role membership, command and button/modal input, and bot-authored review message identifiers. These are used to respond to requests, determine access to staff features and maintain review/status messages. |
+| SMP applications | Information entered on the Eloadoa application website: Minecraft username and edition, self-reported Discord username, age, how the applicant heard about the server, reasons for joining, experience, additional notes, application ID, submission time, status and any staff decision or denial reason. These support the staff review process. |
+| Account linking (optional) | Discord user ID, authenticated Minecraft UUID and in-game name, link timestamp, and temporary one-time codes, rate-limit and verification information. These allow a user to establish, view or remove their Discord-to-Minecraft account association. |
+| Server and community information | Minecraft server reachability, reported player counts, aggregate Foreman project progress, guild names/tags, guild XP, guild level and member counts, and milestone records used for status cards and announcements. Guild member lists and player inventories are not exported by the bridge. |
+| Operations and security | Limited technical logs, status message identifiers, timestamps, error information, and connection information necessary to operate and protect the bot and its integrations. |
+
+The bot does not request Discord or Minecraft passwords, payment information, or identity documents. Do not include sensitive personal information in free-text application answers or support requests. It does not collect ordinary Discord chat as a general-purpose message archive. It may retrieve a limited amount of history in the private review channel to recover bot-created application cards.
+
+## 2. How information is used
+
+We process information to provide the services requested by members, administer SMP applications, display community and server information, verify account ownership when a user chooses to link, reconcile website and Discord review records, prevent abuse and diagnose problems.
+
+The application website remains the authoritative source of application records. The bot retrieves these records over its authenticated website API and, when authorized staff make a decision, sends the application ID, status and optional denial reason back to the website. Detailed review information is posted to a configured staff-only Discord channel; permissions are managed by the operators. If optional notifications are enabled, the bot may use the applicant's self-reported Discord username to locate a matching account and send a neutral update notice. That match is not identity verification and the notice does not contain the decision, denial reason, age or access credentials.
+
+The optional Minecraft bridge exchanges server aggregates and account-link verification information between the bot and the Eloadoa Paper backend on a restricted network. Linking is not automatic admission. Individual account links are used for the linking feature, not public leaderboards or advertising.
+
+We do not sell, rent or license Discord API data, share it with advertisers or data brokers, or use Discord message content to train AI models.
+
+## 3. Who can access information
+
+- Authorized Eloadoa staff and technical operators access information needed to review applications, provide support, maintain the bot and protect the service.
+- Discord processes bot interactions, messages and any private notifications under its own [Privacy Policy](https://discord.com/privacy).
+- The Eloadoa application website and Minecraft backend process the information needed for the integrations described above. Hosting and infrastructure providers process data only as needed to provide those services.
+- We may disclose information when required by applicable law. Discord API data is not shared with other third parties unless permitted by Discord's developer requirements and applicable law.
+
+Application answers and individual account links are not included in public server status cards or public guild/project announcements. Where a guild chooses its own name/tag, that name/tag may appear in community statistics.
+
+## 4. Storage and retention
+
+The bot's local persistent files store application IDs, review message IDs and statuses; they do not contain full application answers. The website retains the application record, and staff review messages may contain its displayed answers and decisions. The bot also stores linked Discord IDs, Minecraft UUIDs/names and link timestamps when account linking is enabled, plus operational status and milestone records.
+
+One-time account-link codes are held temporarily in memory and expire after ten minutes. Link records remain until unlinked or removed by an operator. Minecraft bridge snapshots become unavailable for display after two minutes without a fresh update.
+
+Application records, review cards, logs, backups and operational records are retained only as long as needed for the relevant review, support, security or operational purpose, or as legally required. There is not currently a fixed automatic deletion schedule for all application records or older staff review cards; operators handle their removal and retention management. We will promptly delete or correct Discord API data when required by the user, Discord or applicable law, and when retaining it is no longer necessary, subject to legally required retention.
+
+## 5. Your choices, correction and deletion
+
+If account linking is enabled, use `/linked` to view your association and `/unlink confirm:true` to remove the bot's active link record. Unlinking does not erase an application, remove unrelated Minecraft records or revoke Minecraft access.
+
+To request access to, correction of, or deletion of information held by the bot or its application integration, **contact Eloadoa staff privately in the official Eloadoa SMP Discord community**. You can reach the community through the [official Eloadoa SMP page](https://floverex.dev/eloadoa-smp). If you cannot access the community, use the [bot repository](https://github.com/FlovereX/Eloadoa-smp-app-bot) to request a private support contact. Do not submit private information in public issues.
+
+Tell staff which record or account the request concerns and what you want done. Staff may ask for limited information to verify your identity. Never send your password or a live one-time link code. Operators will review the request promptly and, where applicable, remove or correct associated website records, review cards, bot state and retained copies, subject to applicable legal requirements. Discord's own copies or records are managed according to its privacy policy; requests concerning Discord itself can be made directly to Discord.
+
+Depending on your jurisdiction, you may also have rights to access, portability, restriction, objection, withdrawal of consent where relied upon, and complaint to your local data protection authority.
+
+## 6. Security
+
+The bot uses authenticated website requests over HTTPS, configured Discord permissions, expiring one-time link codes, and authenticated private-network bridge requests. Staff should restrict access to review channels, data files, backups and credentials. The bridge's private HTTP transport is authenticated, not independently encrypted; access must be restricted to trusted infrastructure or a protected tunnel. The bot stores local JSON state and operators are responsible for appropriate infrastructure protections, including encryption at rest.
+
+No system can guarantee absolute security. If an incident affects personal information, we will investigate, remediate and give required notifications to Discord, affected users and relevant authorities in accordance with applicable requirements.
+
+## 7. Age requirements
+
+The bot is intended only for users who are at least 13 and meet Discord's minimum age requirement and any higher age required by applicable law. It is not intended to collect information from children below those ages. If you believe such information was submitted, contact staff privately so it can be addressed and removed as required.
+
+## 8. Changes and contact
+
+We may update this policy when the bot's data practices or legal requirements change. The effective date will be updated and material changes will be communicated through the official community where appropriate.
+
+For privacy requests, concerns or security reports, use the private staff contact process in Section 5. See also the [Terms of Service](TERMS.md).
