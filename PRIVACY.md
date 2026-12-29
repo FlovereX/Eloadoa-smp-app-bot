@@ -1,4 +1,4 @@
-# Eloadoa Network Bot — Privacy Policy
+# Eloadoa Network Bot: Privacy Policy
 
 **Effective date:** December 28, 2026
 
