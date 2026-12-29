@@ -59,10 +59,17 @@ const commands = [
   ["help", "Show Eloadoa Network bot commands"],
   ["link", "Generate a private code to link your Minecraft account"],
   ["linked", "Show your linked Minecraft account"],
+  ["terms", "Read the Eloadoa Network Terms of Service"],
+  ["privacy", "Read the Eloadoa Network Privacy Policy"],
+  ["support", "Find private community support"],
+  ["mydata", "Privately view your Discord and Minecraft account link"],
 ];
 export const slashCommands = [
   ...commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON()),
-  new SlashCommandBuilder().setName("unlink").setDescription("Remove your Minecraft account link").addBooleanOption(o=>o.setName("confirm").setDescription("Confirm that you want to unlink").setRequired(true)).toJSON()
+  new SlashCommandBuilder().setName("unlink").setDescription("Remove your Minecraft account link").addBooleanOption(o=>o.setName("confirm").setDescription("Confirm that you want to unlink").setRequired(true)).toJSON(),
+  new SlashCommandBuilder().setName("datarequest").setDescription("Send a private data request to Eloadoa staff")
+    .addStringOption(o=>o.setName("type").setDescription("What do you want staff to review?").setRequired(true).addChoices({name:"Access my data",value:"access"},{name:"Correct my data",value:"correction"},{name:"Delete my data",value:"deletion"}))
+    .addBooleanOption(o=>o.setName("confirm").setDescription("Confirm that staff may contact you privately about this request").setRequired(true)).toJSON()
 ];
 function linkRow(links) {
   return new ActionRowBuilder().addComponents(...links.map(([label, url]) => new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(label).setURL(url)));
@@ -102,7 +109,7 @@ export function publicCommand(name, config, status) {
           field("Bedrock", "Unlinked Bedrock usernames have a dot prefix. Use the exact in-game name when inviting.")); break;
     default:
       embed.setTitle("Eloadoa Network").setDescription("Your Discord guide to the Minecraft network.")
-        .addFields(field("Get started", "**/connect** · **/apply** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Staff", "**/applications** — review queue (staff channel only)")); break;
+        .addFields(field("Get started", "**/connect** · **/apply** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue (staff channel only)")); break;
   }
   return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
 }
