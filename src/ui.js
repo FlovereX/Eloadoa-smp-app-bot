@@ -36,14 +36,23 @@ export function reviewEmbed(a, decidedBy) {
   if (a.createdAt && Number.isFinite(Date.parse(a.createdAt))) embed.setTimestamp(new Date(a.createdAt));
   return embed;
 }
-export function reviewPayload(a, config, decidedBy) {
+export function reviewPayload(a, config, decidedBy, accessView) {
   const disabled = a.status !== "pending";
   const accept = new ButtonBuilder().setCustomId("smp_accept_" + a.id).setLabel("Accept").setStyle(ButtonStyle.Success)
     .setDisabled(disabled || Boolean(acceptanceProblem(a)));
   const deny = new ButtonBuilder().setCustomId("smp_deny_" + a.id).setLabel("Deny").setStyle(ButtonStyle.Danger).setDisabled(disabled);
   const embed = reviewEmbed(a, decidedBy);
   if (!disabled) embed.addFields(field("Access", "Review only. Staff must separately verify Minecraft identity and manage the whitelist."));
-  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(accept, deny)], allowedMentions: NO_MENTIONS };
+  const components=[new ActionRowBuilder().addComponents(accept, deny)];
+  if(accessView){
+    if(accessView.link)embed.addFields(applicantField("Verified Minecraft identity",accessView.link,false,300));
+    embed.addFields(field("SMP whitelist",accessView.access,false,500));
+    components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("appaccess_add_"+a.id).setLabel("Grant Access").setStyle(ButtonStyle.Success).setDisabled(!accessView.grant),
+      new ButtonBuilder().setCustomId("appaccess_check_"+a.id).setLabel("Refresh Status").setStyle(ButtonStyle.Secondary).setDisabled(!accessView.refresh),
+      new ButtonBuilder().setCustomId("appaccess_remove_"+a.id).setLabel("Revoke Access").setStyle(ButtonStyle.Danger).setDisabled(!accessView.revoke)));
+  }
+  return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
 }
 export function denyModal(id) {
   return new ModalBuilder().setCustomId("smp_deny_reason_" + id).setTitle("Deny SMP application")

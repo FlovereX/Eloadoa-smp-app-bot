@@ -1,3 +1,8 @@
+## 2.7.0
+- Grant Access, Refresh Status and Revoke Access on accepted application review cards, using exact verified account links.
+- Actor-bound one-time confirmations, fresh website/link validation, and persistent original grant records for safe revocation after unlink/relink.
+- Existing EloadoaBridge 0.4.0 remains compatible. No new ports, secrets or automatic grants.
+
 ## 2.6.0
 - Optional staff-confirmed UUID-only whitelist add/remove/check on Eloadoa Paper, with signed requests and responses, expiry, one-time delivery and audit.
 - Optional cosmetic approval role for claimed accepted applications; branded review and confirmed-grant welcome DMs.

@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createAccessQueue, appendAudit } from "./access.js";
-import { createAccessInteraction } from "./access-ui.js";
+import { createAccessInteraction, sendWelcome } from "./access-ui.js";
+import { createGrantStore, createApplicationAccess, createApplicationAccessInteraction } from "./application-access.js";
 import { reviewNotice, createApprovedRoleSync } from "./onboarding.js";
 import { Client, GatewayIntentBits, MessageFlags, Events, PermissionsBitField } from "discord.js";
 import { loadConfig } from "./config.js";
@@ -48,6 +49,13 @@ async function getChannel() {
 }
 const access = config.accessEnabled ? createAccessQueue({audit:entry=>appendAudit(config.accessAuditFile,entry)}) : null;
 const accessInteraction=createAccessInteraction({config,queue:access,api,client,getChannel});
+let cardAccess;
+if(access&&links){
+  try{cardAccess=createApplicationAccess({queue:access,api,links,store:createGrantStore(config.applicationAccessFile),notify:a=>sendWelcome(client,config,a)});}
+  catch{console.error("Application card access disabled: grant state could not be loaded. Restore the backup.");}
+}
+const accessView=a=>{const view=cardAccess?.view(a);return view&&(a.status==="accepted"||view.revoke||view.refresh)?view:undefined;};
+const cardAccessInteraction=createApplicationAccessInteraction({config,service:cardAccess,client,getChannel,render:a=>reviewPayload(a,config,undefined,accessView(a))});
 const approvedRoleSync=createApprovedRoleSync({config});
 const privacyRequests = createPrivacyRequests({getChannel,config,botId:()=>client.user.id});
 async function getStatusChannel() {
@@ -68,7 +76,7 @@ const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapsho
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
   return channel;
 }});
-const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant, syncRoles: apps => approvedRoleSync(guild,apps) });
+const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant, syncRoles: apps => approvedRoleSync(guild,apps), accessView });
 
 async function notifyApplicant(application) {
   if (!config.notifyApplicants || !application.discordUserId) return;
@@ -94,12 +102,12 @@ async function handleDecision(interaction, id, status, reason) {
     return interaction.editReply("The website did not confirm the decision. Check its reviewer portal before retrying. No notification was sent.");
   }
   if (result.kind === "already") {
-    await interaction.message.edit(reviewPayload(result.application, config)).catch(() => {});
+    await interaction.message.edit(reviewPayload(result.application, config, undefined, accessView(result.application))).catch(() => {});
     return interaction.editReply("Already " + result.application.status + " on the website. No new decision or DM was made.");
   }
   let card = "updated";
   try {
-    await interaction.message.edit(reviewPayload(result.application, config, interaction.user.username + " (" + interaction.user.id + ")"));
+    await interaction.message.edit(reviewPayload(result.application, config, interaction.user.username + " (" + interaction.user.id + ")", accessView(result.application)));
     // The poller persists the status transition and handles optional notifications.
   } catch {
     card = "not updated; polling will reconcile it";
@@ -110,6 +118,7 @@ async function handleDecision(interaction, id, status, reason) {
 }
 async function onInteraction(interaction) {
   if (interaction.guildId !== config.guildId) return;
+  if(interaction.isButton()&&interaction.customId.startsWith("appaccess_"))return cardAccessInteraction(interaction);
   if((interaction.isChatInputCommand()&&interaction.commandName==="whitelist")||(interaction.isButton()&&interaction.customId.startsWith("access_")))return accessInteraction(interaction);
   const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
   if (interaction.isChatInputCommand()) {

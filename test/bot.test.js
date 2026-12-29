@@ -275,3 +275,17 @@ test("claim changes update pending card; decisions notify claimed IDs only once"
  applications=[{...applications[0],status:"accepted"}];await poller.poll();await poller.poll();assert.deepEqual(notices,[staffRoleId]);
  applications.push({...app,id:id2});await poller.poll();applications[1]={...applications[1],status:"denied"};await poller.poll();assert.deepEqual(notices,[staffRoleId]);
 });
+
+test("accepted review cards upgrade in place and reconcile a new verified link without a website change",async()=>{
+  const a={...app,status:"accepted",discordUserId:staffRoleId};
+  const channel=fakeChannel(),state=new Map([[id,{messageId:msgId,status:"accepted"}]]);
+  const original=channel.card(reviewPayload(a,config));channel.cards.set(msgId,original);
+  let linked=false;
+  const accessView=()=>({link:linked?"Verified link":"No link",access:"Not checked",grant:linked,revoke:false,refresh:linked});
+  const p=createPoller({api:{list:async()=>[a]},getChannel:async()=>channel,botId:()=>botId,state,persist:()=>{},config,accessView});
+  await p.poll();assert.equal(channel.sends,0);assert.equal(channel.edits,1);
+  assert.equal(original.last.components[1].toJSON().components[0].disabled,true);
+  linked=true;await p.poll();assert.equal(channel.edits,2);
+  assert.equal(original.last.components[1].toJSON().components[0].disabled,false);
+  await p.poll();assert.equal(channel.edits,2);
+});
