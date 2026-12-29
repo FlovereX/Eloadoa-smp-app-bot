@@ -148,7 +148,7 @@ export function createApplicationAccessInteraction({config,service,client,getCha
     let channel;
     try{channel=await getChannel();}catch{return reply(i,"Private review channel unavailable. No change requested.");}
     async function original(id,messageId){
-      try{const m=await channel.messages.fetch(messageId);return applicationMessageId(m,client.user.id)===id?m:null;}
+      try{const m=await channel.messages.fetch({message:messageId,force:true,cache:false});return applicationMessageId(m,client.user.id)===id?m:null;}
       catch{return null;}
     }
     async function update(card,id,result){

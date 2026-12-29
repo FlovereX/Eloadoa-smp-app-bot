@@ -1,3 +1,9 @@
+## 2.7.1
+- Automatically reconcile all known review cards in place on startup; recover unresolved historical cards through bounded, paginated private-channel history.
+- Persist posting reservations, use stable enforced nonces, and retain deleted/redacted tombstones to reduce duplicate posts and recover interrupted sends.
+- Isolate individual card failures, hash rendered payloads, and add private staff /applicationsync to queue a forced refresh.
+- Bot-only update; review decisions, links, access grants and EloadoaBridge 0.4.0 remain unchanged.
+
 ## 2.7.0
 - Grant Access, Refresh Status and Revoke Access on accepted application review cards, using exact verified account links.
 - Actor-bound one-time confirmations, fresh website/link validation, and persistent original grant records for safe revocation after unlink/relink.

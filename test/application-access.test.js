@@ -84,7 +84,7 @@ test("card buttons enforce staff, original card, one-time actor-bound confirmati
   const cfg={guildId:"333333333333333333",channelId:"444444444444444444",staffRoleId:"555555555555555555",accessStaffRoleId:"666666666666666666"};
   const botId="777777777777777777",cardId="888888888888888888";
   const card={id:cardId,author:{id:botId},embeds:[{footer:{text:"Application ID: "+id}}],edit:async()=>{}};
-  const channel={id:cfg.channelId,guild:{id:cfg.guildId,roles:{everyone:{}}},isTextBased:()=>true,isThread:()=>false,permissionsFor:()=>({has:()=>false}),messages:{fetch:async message=>message===cardId?card:null}};
+  const channel={id:cfg.channelId,guild:{id:cfg.guildId,roles:{everyone:{}}},isTextBased:()=>true,isThread:()=>false,permissionsFor:()=>({has:()=>false}),messages:{fetch:async message=>message.message===cardId&&message.force===true?card:null}};
   const handler=createApplicationAccessInteraction({config:cfg,service:f.svc,client:{user:{id:botId}},getChannel:async()=>channel,render:()=>({})});
   function interaction(customId,user=staff,roles=[cfg.staffRoleId,cfg.accessStaffRoleId],message=card){
     return {customId,user:{id:user},member:{roles},guildId:cfg.guildId,channelId:cfg.channelId,channel,message,deferReply:async()=>{},editReply:async function(p){this.payload=p;}};

@@ -19,6 +19,7 @@ Discord companion for Eloadoa SMP. Builds on the original website application bo
 | /claimapplication code | Privately claim your website application receipt |
 | /application | Private status of your claimed applications |
 | /applications | Private staff-only application counts and queue |
+| /applicationsync | Force an in-place review-card reconciliation (staff only) |
 | /help | Command directory |
 | /terms, /privacy | Public policy links (private response) |
 | /support | Private support guidance |
@@ -118,7 +119,7 @@ Java and Bedrock review decisions are supported. Staff manually verify identity 
 
 - One poll at a time, default 20 seconds between completed polls. HTTPS only, credential-safe redirects, a bounded API timeout, and response validation.
 - The website remains authoritative. The bot rechecks status before mutating and serializes same-application decisions in this process. The website review endpoint uses an atomic pending-state comparison; current website staff UI also submits the expected prior status. Run one bot instance. A timed-out write is not automatically retried.
-- Review-card IDs and statuses are saved atomically, with legacy state migration. Pending cards are reconciled on restart and after website decisions. The 100 most recent review messages are used to recover interrupted posts and legacy IDs; older undiscoverable legacy cards are not reposted, and manually deleted cards are not automatically rebuilt. Only known cards are redacted when their website record is deleted.
+- Review-card IDs and statuses are saved atomically, with legacy state migration. Pending cards are reconciled on restart and after website decisions. Paginated private review history is used to recover interrupted posts and legacy IDs; unrecoverable legacy cards are not reposted, and manually deleted cards are not automatically rebuilt. Only known cards are redacted when their website record is deleted.
 - Review data is private; the bot stores only application IDs, message IDs and status, not applicant answers. Staff remain responsible for configuring role permissions, removing obsolete old cards, and the data retention policy.
 - Status is a direct Minecraft Java server-list ping of the configured Velocity proxy, with a 4.5s timeout and 15s shared cache. It measures reachability from the bot host, not every backend or the separate Bedrock transport. With the optional bridge, guilds and Foreman show live data; otherwise they fall back to guides. Seven Crowns remains on hold.
 - Keep credentials in .env; never share them in Discord, GitHub, or logs.
@@ -179,3 +180,16 @@ Bot-only update. Keep EloadoaBridge 0.4.0 and the existing private bridge, acces
 - The local file `data/application-access.json` (optional override `SMP_APPLICATION_ACCESS_FILE`) contains application ID, claimed Discord ID, verified Minecraft UUID/name, link timestamp, edition and grant/reservation state. Restrict and back up this file together with the audit log and link store. Do not delete it to recover uncertain grants; reconcile Paper membership first. Review/deletion requests involving this data must be handled privately. Missing or corrupt grant records are not reconstructed by guessing; use manual access commands when necessary.
 
 Restart the bot with auto-update enabled. Existing known accepted cards should gain the new buttons on polling. Test with an accepted, claimed and linked non-operator account: refresh, confirm grant, check actual membership, revoke, and confirm membership is absent; then test unlink/relink and a canceled confirmation. Do not test access changes on administrator accounts.
+
+## Startup application reconciliation (2.7.1)
+
+Restarting or updating the bot automatically refreshes its existing review cards in place from the website and current account/access state. All known cards (pending, accepted and denied) are eligible, including accepted applications awaiting access. Template changes, changed application answers, and new account links are detected even when the website timestamp does not change. Previously confirmed grants and account links remain in their existing private state files. No review decision, link or whitelist grant is created or changed by the card refresh itself; existing optional approval-role reconciliation continues as before.
+
+- Known messages are refreshed in batches of up to 20 operations per poll. If a card fails, other cards continue; failed operations are retried fairly.
+- Unresolved applications are matched to exact bot-authored application IDs in the configured private review channel. History is paginated in batches of up to 300 messages per poll, including cards older than the latest 100 messages. New pending cards wait for the required history scan rather than risk duplication. Existing accepted/denied cards found in history are recovered in place, not reposted. Unknown historical decisions with no recoverable card are not newly posted.
+- A posting reservation is saved before Discord sends a new pending card. If sending or the final state write is interrupted, the bot attempts recovery; it uses a stable enforced Discord message nonce as an extra short-window deduplication measure. A failed write before posting prevents the send.
+- Known deleted or redacted cards remain tombstoned and are never automatically recreated, including on a forced sync. Old legacy IDs with no recoverable cards are not reposted. The synchronizer does not edit other users' messages or infer identities from names.
+- Use `/applicationsync` in the private review channel as an authorized reviewer to queue a forced refresh. No restart is required. Large backlogs may take multiple polling cycles. Do not delete the local `data/posted-applications.json` to force a refresh.
+- Back up the complete bot data directory before updating. The schema-2 state file now supports posting/deleted states; if rolling back to an earlier bot that does not recognize them, restore a compatible backup and verify the review channel before restarting. Maintain one running bot instance and preserve the same Discord application, review channel and website credentials.
+
+No new bridge JAR, environment variables or ports are required. Test a pending application, an already accepted linked application, and a card-managed grant across a bot restart. Confirm the original Discord message IDs and decisions remain unchanged, then run /applicationsync.

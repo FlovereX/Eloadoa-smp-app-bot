@@ -66,6 +66,7 @@ const commands = [
   ["foreman", "Learn about the Eloadoa community project"],
   ["guilds", "Learn about guilds, friends, parties and profiles"],
   ["applications", "Staff: view the application queue"],
+  ["applicationsync", "Staff: refresh and reconcile existing application cards"],
   ["application", "Privately check your claimed SMP application status"],
   ["help", "Show Eloadoa Network bot commands"],
   ["link", "Generate a private code to link your Minecraft account"],
@@ -123,7 +124,7 @@ export function publicCommand(name, config, status) {
           field("Bedrock", "Unlinked Bedrock usernames have a dot prefix. Use the exact in-game name when inviting.")); break;
     default:
       embed.setTitle("Eloadoa Network").setDescription("Your Discord guide to the Minecraft network.")
-        .addFields(field("Get started", "**/connect** · **/apply** · **/claimapplication** · **/application** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue (staff channel only)")); break;
+        .addFields(field("Get started", "**/connect** · **/apply** · **/claimapplication** · **/application** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue · **/applicationsync**: refresh review cards (staff channel only)")); break;
   }
   return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
 }
