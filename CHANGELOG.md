@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0
+- Add private /terms, /privacy, /support, /mydata and /datarequest commands.
+- Route minimal confirmed privacy requests to the existing restricted staff review channel.
+- Validate reviewer permissions and bot-owned request cards before allowing staff to remove a handled request.
+- Keep automatic admission and application data export disabled; no new credentials or Minecraft plugin changes.
+
 ## 2.1.0
 - Separate automatic Discord status board: one persisted editable message, Java proxy ping, optional private query address and backend data.
 - Optional EloadoaBridge 0.1.0 (Paper/Java 21) for signed private snapshots, live Foreman progress and guild XP rankings.
