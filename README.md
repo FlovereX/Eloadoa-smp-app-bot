@@ -1,5 +1,7 @@
 # Eloadoa Network Bot
 
+[Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md)
+
 Discord companion for Eloadoa SMP. Builds on the original website application bot; it is still a standalone Node.js process using the existing FlovereX site API. The basic Discord features need no inbound port, database, bot token reset, Minecraft plugin, or RCON access. The optional EloadoaBridge plugin adds live game data and identity linking over a private network.
 
 ## Commands
