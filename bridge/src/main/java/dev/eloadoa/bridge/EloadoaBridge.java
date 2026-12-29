@@ -4,6 +4,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -21,7 +24,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class EloadoaBridge extends JavaPlugin {
+public final class EloadoaBridge extends JavaPlugin implements Listener {
     private URI endpoint; private String secret;
     private HttpClient http;
     private ThreadPoolExecutor workers;
@@ -31,7 +34,7 @@ public final class EloadoaBridge extends JavaPlugin {
     private final Set<UUID> pending=new HashSet<>();
     private final Map<String,Long> warnings=new ConcurrentHashMap<>();
     private volatile boolean active;
-    private boolean foremanEnabled,guildsEnabled,linkEnabled;
+    private boolean foremanEnabled,guildsEnabled,linkEnabled,verificationOnly;
     @Override public void onEnable(){
         saveDefaultConfig();
         if(!getConfig().getBoolean("enabled")){getLogger().info("Bridge disabled in config.yml; nothing is transmitted.");return;}
@@ -41,13 +44,32 @@ public final class EloadoaBridge extends JavaPlugin {
             if(!secret.matches("[a-fA-F0-9]{64}"))throw new IllegalArgumentException("A separate 64-character hexadecimal shared secret is required.");
             int interval=getConfig().getInt("interval-seconds",30);
             if(interval<15||interval>60)throw new IllegalArgumentException("Interval must be 15–60 seconds.");
+            String mode=getConfig().getString("mode","smp");
+            if(!Set.of("smp","verification").contains(mode))throw new IllegalArgumentException("Invalid bridge mode");
+            verificationOnly=mode.equals("verification");
             foremanEnabled=getConfig().getBoolean("foreman",true);guildsEnabled=getConfig().getBoolean("guilds",true);linkEnabled=getConfig().getBoolean("linking",false);
             http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build();
             workers=new ThreadPoolExecutor(2,2,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32),r->{Thread t=new Thread(r,"EloadoaBridge-IO");t.setDaemon(true);return t;});
+            if(verificationOnly&&!linkEnabled)throw new IllegalArgumentException("Verification mode requires linking");
             active=true;
-            task=Bukkit.getScheduler().runTaskTimer(this,this::capture,40L,interval*20L);
-            getLogger().info("Private snapshot bridge enabled; no whitelist or remote console control.");
+            if(verificationOnly){
+                Bukkit.getPluginManager().registerEvents(this,this);
+                getLogger().info("Verification-only bridge enabled. No snapshots or whitelist access.");
+            }else{
+                task=Bukkit.getScheduler().runTaskTimer(this,this::capture,40L,interval*20L);
+                getLogger().info("Private snapshot bridge enabled; no whitelist or remote console control.");
+            }
         }catch(RuntimeException e){getLogger().severe("Invalid bridge configuration. Check private endpoint, secret, and interval.");getServer().getPluginManager().disablePlugin(this);}
+    }
+    @EventHandler public void onJoin(PlayerJoinEvent event){
+        if(!active||!verificationOnly)return;
+        Player player=event.getPlayer();
+        player.sendMessage("§6§lELOADOA §f§lNETWORK");
+        player.sendMessage("§7Welcome to the verification lobby.");
+        player.sendMessage("§e1. §fIn Discord, use /link to receive a private code.");
+        player.sendMessage("§e2. §fHere, run /discordlink <code>.");
+        player.sendMessage("§e3. §fCheck /linked in Discord. Staff approval is still required.");
+        player.sendMessage("§7Linking alone does not grant access to survival.");
     }
     private void warn(String key,String message){
         long now=System.currentTimeMillis();
@@ -124,7 +146,7 @@ public final class EloadoaBridge extends JavaPlugin {
         try{workers.execute(()->{
             String message;
             try{
-                message=switch(request("/bridge/v1/link",BridgeProtocol.link(code,id,name))){
+                message=switch(request(verificationOnly?"/bridge/v1/verify-link":"/bridge/v1/link",BridgeProtocol.link(code,id,name))){
                     case "{\"kind\":\"success\"}" -> "Discord account linked. This does not change whitelist access.";
                     case "{\"kind\":\"linked\"}" -> "This Minecraft or Discord account is already linked.";
                     case "{\"kind\":\"rate\"}" -> "Too many attempts. Please wait.";

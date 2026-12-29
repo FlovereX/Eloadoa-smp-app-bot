@@ -131,17 +131,23 @@ export function createLinks(file, now=Date.now, random=()=>crypto.randomBytes(6)
 }
 export function startBridge({config,snapshots,links,log=console}){
   const authenticate=createAuthenticator(config.bridgeSecret);
+  const verifyAuthenticate=config.verificationEnabled?createAuthenticator(config.verificationSecret):null;
   const server=http.createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
     function respond(code,object){if(res.destroyed)return;res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"});res.end(JSON.stringify(object));}
     try{
       const remote=String(req.socket.remoteAddress||"").replace(/^::ffff:/,"");
-      if(!privateIpv4(remote)||config.bridgeAllowedIp&&remote!==config.bridgeAllowedIp)return respond(403,{error:"forbidden"});
-      if(req.method!=="POST"||!["/bridge/v1/snapshot","/bridge/v1/link"].includes(req.url))return respond(404,{error:"not found"});
+      if(!privateIpv4(remote))return respond(403,{error:"forbidden"});
+      if(req.method!=="POST"||!["/bridge/v1/snapshot","/bridge/v1/link","/bridge/v1/verify-link"].includes(req.url))return respond(404,{error:"not found"});
+      const verification=req.url==="/bridge/v1/verify-link";
+      if(verification&&!verifyAuthenticate)return respond(404,{error:"not found"});
+      const allowed=verification?config.verificationIp:config.bridgeAllowedIp;
+      if(allowed&&remote!==allowed)return respond(403,{error:"forbidden"});
+      if(!allowed&&verification)return respond(403,{error:"forbidden"});
       if(!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||""))return respond(415,{error:"unsupported content"});
       if(Number(req.headers["content-length"])>MAX_BODY)return respond(413,{error:"too large"});
       const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY){req.destroy();return;}chunks.push(chunk);}
       const body=Buffer.concat(chunks);
-      if(!authenticate(req.method,req.url,req.headers,body))return respond(401,{error:"unauthorized"});
+      if(!(verification?verifyAuthenticate:authenticate)(req.method,req.url,req.headers,body))return respond(401,{error:"unauthorized"});
       const data=JSON.parse(body.toString("utf8"));
       if(req.url.endsWith("/snapshot")){snapshots.accept(data);return respond(200,{kind:"ok"});}
       return respond(200,links.redeem(data.code,data.uuid,data.name));

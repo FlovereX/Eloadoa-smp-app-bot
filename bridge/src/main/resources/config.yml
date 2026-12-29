@@ -1,6 +1,9 @@
-# Install on Eloadoa Paper only, not Velocity or Seven Crowns.
+# Install on Eloadoa Paper or the separate verification-only Paper backend.
+# Never install on Velocity or Seven Crowns.
 # Requires a trusted private network and correctly secured Velocity modern forwarding.
 enabled: false
+# smp sends live snapshots; verification only redeems link codes.
+mode: smp
 endpoint: "http://127.0.0.1:9191"
 secret: ""
 interval-seconds: 30

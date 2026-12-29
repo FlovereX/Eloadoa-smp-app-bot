@@ -142,7 +142,7 @@ async function onInteraction(interaction) {
       const result=links.issue(interaction.user.id);
       if(result.kind==="linked")return reply("You already have a linked account. Use /linked or /unlink.");
       if(result.kind!=="issued")return reply("Please wait before requesting another link code.");
-      return reply("Join Eloadoa SMP on your Minecraft account and type:\n/discordlink "+result.code+"\nThis one-time code expires in 10 minutes. Keep it private. Linking does not grant server access.");
+      return reply((config.verificationEnabled ? "Connect through the Eloadoa Network address and join the verification lobby (or your existing SMP account)." : "Join Eloadoa SMP on your Minecraft account.") + "\nType in Minecraft:\n/discordlink "+result.code+"\nThis one-time code expires in 10 minutes. Keep it private. Linking does not grant server access.");
     }
     if(name==="foreman"||name==="guilds"){
       const snapshot=snapshots.get();
