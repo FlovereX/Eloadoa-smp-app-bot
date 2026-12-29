@@ -13,6 +13,10 @@ export function clip(value, length = 1024) {
 }
 function field(name, value, inline = false, size = 850) { return { name, value: clip(value, size), inline }; }
 function applicantField(name, value, inline = false, size = 850) { return field(name, escapeMarkdown(clip(value, size)), inline, size); }
+export function cooldownText(value) {
+  const time=typeof value==="string"?Date.parse(value):NaN;
+  return Number.isFinite(time)?`<t:${Math.floor(time/1000)}:F> (<t:${Math.floor(time/1000)}:R>)`:null;
+}
 export function reviewEmbed(a, decidedBy) {
   const pending = a.status === "pending", accepted = a.status === "accepted";
   const embed = new EmbedBuilder()
@@ -26,11 +30,14 @@ export function reviewEmbed(a, decidedBy) {
       field("Discord account", a.discordUserId ? "Claimed · " + a.discordUserId : "Unclaimed", true, 100),
       field("Age", a.age, true, 40),
       applicantField("Discovery", a.howHeard, false, 350),
-      applicantField("Why join?", a.reason, false, 850),
+      applicantField("Why join?", a.reason, false, 700),
     );
-  if (a.experience) embed.addFields(applicantField("Experience", a.experience, false, 650));
-  if (a.message) embed.addFields(applicantField("Additional notes", a.message, false, 650));
+  if (a.experience) embed.addFields(applicantField("Experience", a.experience, false, 450));
+  if (a.message) embed.addFields(applicantField("Additional notes", a.message, false, 450));
   if (a.denyReason && !pending && !accepted) embed.addFields(applicantField("Denial reason", a.denyReason, false, 500));
+  if (a.status === "denied" && cooldownText(a.reapplyAfter)) embed.addFields(field("Reapplication cooldown",cooldownText(a.reapplyAfter),false,120));
+  if (a.informationRequest) embed.addFields(applicantField("Information requested",a.informationRequest,false,500),applicantField("Applicant response",a.informationResponse||"Awaiting response",false,500));
+  if (a.notes) embed.addFields(applicantField("Private staff notes (latest)",String(a.notes).slice(-650),false,650));
   if (decidedBy) embed.addFields(applicantField("Reviewed by", decidedBy, true, 100));
   if (!pending && accepted) embed.addFields(field("Access", "Acceptance recorded. Whitelist/access must be confirmed by staff."));
   if (a.createdAt && Number.isFinite(Date.parse(a.createdAt))) embed.setTimestamp(new Date(a.createdAt));
@@ -52,12 +59,22 @@ export function reviewPayload(a, config, decidedBy, accessView) {
       new ButtonBuilder().setCustomId("appaccess_check_"+a.id).setLabel("Refresh Status").setStyle(ButtonStyle.Secondary).setDisabled(!accessView.refresh),
       new ButtonBuilder().setCustomId("appaccess_remove_"+a.id).setLabel("Revoke Access").setStyle(ButtonStyle.Danger).setDisabled(!accessView.revoke)));
   }
+  components.push(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("smp_request_"+a.id).setLabel("Request Information").setStyle(ButtonStyle.Primary).setDisabled(disabled||!a.discordUserId||Boolean(a.informationRequest&&!a.informationResponse)),
+    new ButtonBuilder().setCustomId("smp_note_"+a.id).setLabel("Staff Notes").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("smp_refresh_"+a.id).setLabel("Refresh").setStyle(ButtonStyle.Secondary)));
   return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
+}
+export function moderationModal(id, action) {
+  const note=action==="note";
+  return new ModalBuilder().setCustomId("smp_"+action+"_input_"+id).setTitle(note?"Add private staff note":"Request more information")
+    .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("text")
+      .setLabel(note?"Staff-only note (appended)":"Question for the applicant").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500)));
 }
 export function denyModal(id) {
   return new ModalBuilder().setCustomId("smp_deny_reason_" + id).setTitle("Deny SMP application")
     .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("reason")
-      .setLabel("Reason (optional; stored on the website)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500)));
+      .setLabel("Reason (optional; applicant can see it)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500)));
 }
 const commands = [
   ["connect", "How to join Eloadoa on Java or Bedrock"],
@@ -81,6 +98,9 @@ export const slashCommands = [
   ...commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON()),
   new SlashCommandBuilder().setName("claimapplication").setDescription("Privately claim your website application")
     .addStringOption(o=>o.setName("code").setDescription("Your private one-time code from the website").setRequired(true).setMinLength(32).setMaxLength(32)).toJSON(),
+  new SlashCommandBuilder().setName("applicationreply").setDescription("Privately answer a staff information request")
+    .addStringOption(o=>o.setName("reference").setDescription("Application reference from /application").setRequired(true).setMinLength(36).setMaxLength(36))
+    .addStringOption(o=>o.setName("response").setDescription("Your answer to the staff question").setRequired(true).setMinLength(1).setMaxLength(500)).toJSON(),
   new SlashCommandBuilder().setName("unlink").setDescription("Remove your Minecraft account link").addBooleanOption(o=>o.setName("confirm").setDescription("Confirm that you want to unlink").setRequired(true)).toJSON(),
   new SlashCommandBuilder().setName("datarequest").setDescription("Send a private data request to Eloadoa staff")
     .addStringOption(o=>o.setName("type").setDescription("What do you want staff to review?").setRequired(true).addChoices({name:"Access my data",value:"access"},{name:"Correct my data",value:"correction"},{name:"Delete my data",value:"deletion"}))
@@ -110,7 +130,7 @@ export function publicCommand(name, config, status) {
         field("Response time", String(status.latency) + " ms", true));
       embed.addFields(field("Bedrock", "Bedrock connectivity is not checked by the Java status query."), field("Seven Crowns", "On hold")); break;
     case "apply":
-      embed.setTitle("Apply to Eloadoa SMP").setDescription("Complete the application, then use /claimapplication with the code shown on the site. Use /application to check progress. Staff verify Minecraft identity separately.");
+      embed.setTitle("Apply to Eloadoa SMP").setDescription("Complete the website form, then use /claimapplication with your private code to enter staff review. A denied application may have a reapplication cooldown. Use /application to check progress or /applicationreply to answer staff.");
       components = [linkRow([["Application", config.site + "/eloadoa-smp"], ["Server rules", config.site + "/eloadoa-smp/rules"]])]; break;
     case "foreman":
       embed.setTitle("Community Foreman").setColor(GREEN).setDescription("Work together to expand Eloadoa's spawn and market through five community phases.")
@@ -124,7 +144,7 @@ export function publicCommand(name, config, status) {
           field("Bedrock", "Unlinked Bedrock usernames have a dot prefix. Use the exact in-game name when inviting.")); break;
     default:
       embed.setTitle("Eloadoa Network").setDescription("Your Discord guide to the Minecraft network.")
-        .addFields(field("Get started", "**/connect** · **/apply** · **/claimapplication** · **/application** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue · **/applicationsync**: refresh review cards (staff channel only)")); break;
+        .addFields(field("Get started", "**/connect** · **/apply** · **/claimapplication** · **/application** · **/applicationreply** · **/status**"), field("Explore", "**/foreman** · **/guilds** · **/link** · **/linked**"), field("Privacy & support", "**/terms** · **/privacy** · **/support** · **/mydata** · **/datarequest** · **/unlink**"), field("Staff", "**/applications**: review queue · **/applicationsync**: refresh review cards (staff channel only)")); break;
   }
   return { embeds: [embed], components, allowedMentions: NO_MENTIONS };
 }
@@ -140,7 +160,19 @@ export function queuePayload(applications) {
 
 export function ownApplicationsPayload(applications) {
   const embed = new EmbedBuilder().setTitle("Your SMP applications").setColor(GOLD)
-    .setDescription(applications.length ? "Review status only. Acceptance does not grant Minecraft access." : "No claimed applications. After applying on the website, use /claimapplication with your private code. For older or expired applications, contact staff privately.");
-  for (const a of applications.slice(0,10)) embed.addFields(applicantField(a.status === "accepted" ? "Accepted" : a.status === "denied" ? "Denied" : "Pending", clip(a.minecraftUsername, 64) + " · " + (a.edition === "bedrock" ? "Bedrock" : "Java/other") + "\nReference: " + a.id, false, 150));
+    .setDescription(applications.length ? "Review status only. Acceptance does not grant Minecraft access. Use /applicationreply if staff request information." : "No claimed applications. After completing the website form, use /claimapplication with your private code. For older or expired applications, contact staff privately.");
+  for (const a of applications.slice(0,5)) {
+    const status=a.status==="accepted"?"Accepted":a.status==="denied"?"Denied":a.informationRequest&&!a.informationResponse?"Information requested":"Pending";
+    const details=[escapeMarkdown(clip(a.minecraftUsername,64))+" · "+(a.edition==="bedrock"?"Bedrock":"Java/other"),"Reference: "+a.id];
+    if(a.status==="denied"){
+      if(a.denyReason)details.push("Reason: "+escapeMarkdown(clip(a.denyReason,500)));
+      if(cooldownText(a.reapplyAfter))details.push("Reapply after: "+cooldownText(a.reapplyAfter));
+    }else if(a.status==="pending"&&a.informationRequest){
+      details.push("Staff question: "+escapeMarkdown(clip(a.informationRequest,500)));
+      if(a.informationResponse)details.push("Response submitted. Awaiting staff review.");
+    }
+    embed.addFields(field(status,details.join("\n"),false,1024));
+  }
+  if(applications.length>5)embed.setFooter({text:"Showing your five most recent applications."});
   return {embeds:[embed],allowedMentions:NO_MENTIONS};
 }

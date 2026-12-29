@@ -1,3 +1,8 @@
+## 2.8.0
+- Persist account-based reapplication cooldowns in the website database; new drafts enter review after a successful Discord claim.
+- Add private staff notes, information requests and applicant replies, denial reason/deadline displays, and individual review-card refresh.
+- Preserve previously posted review cards and manual verified whitelist workflows. Deploy the matching website update first.
+ 
 ## 2.7.1
 - Automatically reconcile all known review cards in place on startup; recover unresolved historical cards through bounded, paginated private-channel history.
 - Persist posting reservations, use stable enforced nonces, and retain deleted/redacted tombstones to reduce duplicate posts and recover interrupted sends.
@@ -33,6 +38,11 @@
 - Keep automatic access grants paused.
 
 # Changelog
+
+## 2.8.0
+- Add persisted account-based website reapplication cooldown, claimed-only new submissions and duplicate pending claim protection.
+- Add private staff notes, information requests/responses, denial reason and deadline displays, and per-card refresh.
+- Preserve existing review and whitelist workflows.
 
 ## 2.2.0
 - Add private /terms, /privacy, /support, /mydata and /datarequest commands.

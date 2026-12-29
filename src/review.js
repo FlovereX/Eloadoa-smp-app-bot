@@ -21,11 +21,13 @@ export function applicationMessageId(message, botId) {
   return APPLICATION_ID.test(id || "") ? id : null;
 }
 export function parseReviewAction(customId) {
-  const match = /^smp_(deny_reason|accept|deny)_(.+)$/.exec(customId || "");
+  const match = /^smp_(deny_reason|note_input|request_input|accept|deny|note|request|refresh)_(.+)$/.exec(customId || "");
   if (!match || !APPLICATION_ID.test(match[2])) return null;
   return { action: match[1], id: match[2] };
 }
 export function acceptanceProblem(application) {
+  if (application.requiresClaim && !application.discordUserId) return "The applicant must claim the application in Discord first.";
+  if (application.informationRequest && !application.informationResponse) return "The applicant must respond to the information request first.";
   if (!["java", "bedrock"].includes(application.edition)) return "Unsupported Minecraft edition.";
   if (application.edition === "java" && !/^[A-Za-z0-9_]{3,16}$/.test(application.minecraftUsername || "")) return "The Java username is invalid; verify it before accepting.";
   return null;

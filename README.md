@@ -1,3 +1,9 @@
+## Application moderation (v2.8.0)
+ 
+The website must deploy the matching SMP moderation API first. The website environment variable `SMP_REAPPLICATION_COOLDOWN_DAYS` defaults to `7` (whole days, 0 to disable future cooldowns, maximum 365). Denial records store the deadline; later config changes do not rewrite it. A new website form is a draft until its private receipt is claimed with `/claimapplication`. An authenticated Discord account with a live cooldown or pending application cannot claim another pending application. Existing applications and cards remain intact. The anonymous website form cannot verify identity until claim; typed names are never used for cooldowns.
+ 
+Staff can use **Request Information**, **Staff Notes** (append-only in Discord, full notes on website), and **Refresh** on the existing card. Applicants find the latest staff question and denial reason/deadline in `/application`, and respond with `/applicationreply reference:… response:…`. Staff cannot accept a new unclaimed application or one awaiting an answer. Only the latest question and answer are stored. With `SMP_NOTIFY_APPLICANTS=true`, the bot sends best-effort private decision and information-request DMs. Existing review cards refresh automatically. No Minecraft plugin update is required.
+ 
 # Eloadoa Network Bot
 
 [Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md)

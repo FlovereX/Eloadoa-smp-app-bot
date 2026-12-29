@@ -34,7 +34,8 @@ export function createSiteApi(config, fetcher = fetch) {
     async claim(userId, code) {
       if (!DISCORD_ID.test(userId) || !CLAIM_CODE.test(code)) throw new Error("Invalid claim request");
       const result = await call("", "POST", { action:"claim", userId, code }, "/discord");
-      if (result?.kind === "unavailable") return result;
+      if (["unavailable","pending_exists"].includes(result?.kind)) return result;
+      if (result?.kind === "cooldown" && typeof result.reapplyAfter === "string" && Number.isFinite(Date.parse(result.reapplyAfter))) return result;
       if (result?.kind !== "claimed") throw new Error("Invalid claim response");
       return {kind:"claimed", application: validateApplication(result.application)};
     },
@@ -44,13 +45,20 @@ export function createSiteApi(config, fetcher = fetch) {
       if (!Array.isArray(result?.applications) || result.applications.length > 10) throw new Error("Invalid status response");
       return result.applications.map(validateApplication);
     },
+    async moderate(id, action, text, userId) {
+      if (!APPLICATION_ID.test(id) || !["note","request","reply"].includes(action) || !DISCORD_ID.test(userId || "") || typeof text !== "string" || !text.trim() || text.trim().length > 500) throw new Error("Invalid moderation action");
+      const result=await call("", "POST", {action, userId, id, text:text.trim()}, "/discord");
+      if(result?.kind==="unavailable")return result;
+      if(result?.kind!=="success"||validateApplication(result.application).id!==id)throw new Error("Website did not confirm moderation action");
+      return {kind:"success",application:result.application};
+    },
     async update(id, status, denyReason, userId) {
       if (!APPLICATION_ID.test(id) || !["accepted", "denied"].includes(status) || !DISCORD_ID.test(userId || "")) throw new Error("Invalid decision");
       // Never fall back to the old whitelist-triggering PUT endpoint.
       const result = await call("", "POST", {action:"review", userId, id, status,
         ...(status === "denied" && denyReason ? {denyReason: denyReason.slice(0, 500)} : {})}, "/discord");
       if (result?.kind === "missing") return result;
-      if (!["success", "already"].includes(result?.kind)) throw new Error("Website did not confirm the decision");
+      if (!["success", "already", "blocked"].includes(result?.kind)) throw new Error("Website did not confirm the decision");
       const application = validateApplication(result.application);
       if (application.id !== id || (result.kind === "success" && application.status !== status)) throw new Error("Website did not confirm the requested decision");
       return {kind:result.kind, application};

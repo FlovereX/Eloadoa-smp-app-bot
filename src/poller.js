@@ -75,7 +75,7 @@ export function createPoller({ api, getChannel, botId, state, persist, config, n
       }
       return;
     }
-    if(a.status!=="pending"||!historyComplete||(entry&&entry.status!=="posting"))return;
+    if(a.status!=="pending"||(a.requiresClaim&&!a.discordUserId)||!historyComplete||(entry&&entry.status!=="posting"))return;
     // Save the reservation before sending. A process crash, failed write or
     // ambiguous Discord response will recover the original card before retrying.
     record(id,null,"posting");
@@ -109,7 +109,7 @@ export function createPoller({ api, getChannel, botId, state, persist, config, n
         const entry=state.get(a.id);
         if(tombstone(entry))continue;
         const hasCard=!!(entry?.messageId||recovered.get(a.id));
-        if(!hasCard&&(!historyComplete||a.status!=="pending"||(entry&&entry.status!=="posting")))continue;
+        if(!hasCard&&(!historyComplete||a.status!=="pending"||(a.requiresClaim&&!a.discordUserId)||(entry&&entry.status!=="posting")))continue;
         // Hash the actual generated payload, not only website timestamps. This
         // picks up template changes, edited answers, account links and access state.
         try{
