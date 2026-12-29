@@ -1,4 +1,7 @@
 import "dotenv/config";
+import { createAccessQueue, appendAudit } from "./access.js";
+import { createAccessInteraction } from "./access-ui.js";
+import { reviewNotice, createApprovedRoleSync } from "./onboarding.js";
 import { Client, GatewayIntentBits, MessageFlags, Events, PermissionsBitField } from "discord.js";
 import { loadConfig } from "./config.js";
 import { createSiteApi, CLAIM_CODE } from "./site-api.js";
@@ -43,6 +46,9 @@ async function getChannel() {
   }
   return channel;
 }
+const access = config.accessEnabled ? createAccessQueue({audit:entry=>appendAudit(config.accessAuditFile,entry)}) : null;
+const accessInteraction=createAccessInteraction({config,queue:access,api,client,getChannel});
+const approvedRoleSync=createApprovedRoleSync({config});
 const privacyRequests = createPrivacyRequests({getChannel,config,botId:()=>client.user.id});
 async function getStatusChannel() {
   const channel = await client.channels.fetch(config.statusChannelId, { force: true });
@@ -62,13 +68,13 @@ const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapsho
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
   return channel;
 }});
-const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant });
+const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant, syncRoles: apps => approvedRoleSync(guild,apps) });
 
 async function notifyApplicant(application) {
   if (!config.notifyApplicants || !application.discordUserId) return;
   const user = await client.users.fetch(application.discordUserId);
   if (user.bot) return;
-  await user.send({content: "Your Eloadoa SMP application review was updated: " + application.status + ". Use /application in the Eloadoa Discord to check the current status. Acceptance is not a whitelist grant.", allowedMentions: NO_MENTIONS});
+  await user.send(reviewNotice(application));
 }
 const claimAttempts = new Map();
 function allowClaim(userId) {
@@ -104,6 +110,7 @@ async function handleDecision(interaction, id, status, reason) {
 }
 async function onInteraction(interaction) {
   if (interaction.guildId !== config.guildId) return;
+  if((interaction.isChatInputCommand()&&interaction.commandName==="whitelist")||(interaction.isButton()&&interaction.customId.startsWith("access_")))return accessInteraction(interaction);
   const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
   if (interaction.isChatInputCommand()) {
     const name = interaction.commandName;
@@ -223,13 +230,13 @@ client.once(Events.ClientReady, async () => {
       if (existing) await guild.commands.edit(existing.id, command);
       else await guild.commands.create(command);
     }
-    console.log("Eloadoa Network bot ready; private review channel verified. Review-only acceptance; whitelist grants disabled.");
+    console.log("Eloadoa Network bot ready; private review channel verified. Review-only acceptance; manual staff whitelist feature " + (access ? "enabled." : "disabled.") );
     async function loop() {
       await poller.poll();
       if (!stopping) pollTimer = setTimeout(loop, config.pollMs);
     }
     if (config.bridgeEnabled&&links) {
-      bridgeServer=startBridge({config,snapshots,links});
+      bridgeServer=startBridge({config,snapshots,links,access});
       if(config.announcementChannelId){
         async function milestoneLoop(){
           await milestoneUpdate();
@@ -255,7 +262,7 @@ client.once(Events.ClientReady, async () => {
 client.on(Events.Error, () => console.error("Discord connection error."));
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
-    stopping = true; clearTimeout(pollTimer); clearTimeout(statusTimer); clearTimeout(milestoneTimer); bridgeServer?.close();
+    stopping = true; clearTimeout(pollTimer); clearTimeout(statusTimer); clearTimeout(milestoneTimer); access?.close(); bridgeServer?.close();
     await client.destroy();
   });
 }

@@ -1,7 +1,7 @@
 import { applicationMessageId } from "./review.js";
 import { reviewPayload, NO_MENTIONS } from "./ui.js";
 
-export function createPoller({ api, getChannel, botId, state, persist, config, notify = async () => {}, log = console }) {
+export function createPoller({ api, getChannel, botId, state, persist, config, notify = async () => {}, syncRoles = async () => {}, log = console }) {
   let running = false;
   const synced = new Map();
   const signature = a => JSON.stringify([a.status, a.discordUserId ?? null, a.updatedAt ?? null]);
@@ -22,6 +22,7 @@ export function createPoller({ api, getChannel, botId, state, persist, config, n
     try {
       const channel = await getChannel();
       const applications = await api.list();
+      try{await syncRoles(applications);}catch{log.info("Approved role sync unavailable.");}
       const current = new Map(applications.map(a => [a.id, a]));
       // History recovery limits duplicates if the process died between sending and writing disk.
       const needsHistory = applications.some(a => (state.has(a.id) && !state.get(a.id).messageId) || (a.status === "pending" && !state.has(a.id)));

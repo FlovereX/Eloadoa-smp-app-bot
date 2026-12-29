@@ -1,4 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder } from "discord.js";
+import { whitelistCommand } from "./access-ui.js";
 import { acceptanceProblem } from "./review.js";
 export const NO_MENTIONS = { parse: [], repliedUser: false };
 export const GOLD = 0xe0ad42, GREEN = 0x45bb78, PURPLE = 0xa68bea;
@@ -66,6 +67,7 @@ const commands = [
   ["mydata", "Privately view your Discord and Minecraft account link"],
 ];
 export const slashCommands = [
+  whitelistCommand,
   ...commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON()),
   new SlashCommandBuilder().setName("claimapplication").setDescription("Privately claim your website application")
     .addStringOption(o=>o.setName("code").setDescription("Your private one-time code from the website").setRequired(true).setMinLength(32).setMaxLength(32)).toJSON(),

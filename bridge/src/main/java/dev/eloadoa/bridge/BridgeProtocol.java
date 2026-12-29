@@ -27,9 +27,12 @@ final class BridgeProtocol {
         return URI.create("http://"+u.getHost()+":"+u.getPort());
     }
     static String sign(String secret,String route,String timestamp,String nonce,byte[] body) throws Exception {
+        return signMethod(secret,"POST",route,timestamp,nonce,body);
+    }
+    static String signMethod(String secret,String method,String route,String timestamp,String nonce,byte[] body) throws Exception {
         Mac mac=Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
-        mac.update(("POST\n"+route+"\n"+timestamp+"\n"+nonce+"\n").getBytes(StandardCharsets.UTF_8));
+        mac.update((method+"\n"+route+"\n"+timestamp+"\n"+nonce+"\n").getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(mac.doFinal(body));
     }
     static String json(String value) {

@@ -1,3 +1,8 @@
+## 2.6.0
+- Optional staff-confirmed UUID-only whitelist add/remove/check on Eloadoa Paper, with signed requests and responses, expiry, one-time delivery and audit.
+- Optional cosmetic approval role for claimed accepted applications; branded review and confirmed-grant welcome DMs.
+- EloadoaBridge 0.4.0; access disabled by default. No automatic whitelist or RCON.
+
 ## 2.5.0
 
 - Claim website applications with a private, single-use receipt and check status in Discord.
