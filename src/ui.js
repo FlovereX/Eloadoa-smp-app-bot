@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder } from "discord.js";
 import { whitelistCommand } from "./access-ui.js";
 import { acceptanceProblem } from "./review.js";
+import { networkStatusPayload } from "./network-status.js";
 export const NO_MENTIONS = { parse: [], repliedUser: false };
 export const GOLD = 0xe0ad42, GREEN = 0x45bb78, PURPLE = 0xa68bea;
 export function clip(value, length = 1024) {
@@ -123,12 +124,7 @@ export function publicCommand(name, config, status) {
         );
       components = [linkRow([["Apply", config.site + "/eloadoa-smp"], ["Rules", config.site + "/eloadoa-smp/rules"]])]; break;
     case "status":
-      embed.setTitle("Network status").setColor(status.reachable ? GREEN : 0xd65b65)
-        .setDescription(!config.host ? "Server address has not been configured." : status.reachable ? "Java proxy responded to its status query." : "The bot could not reach the Java proxy. This does not prove that every backend is offline.")
-        .setTimestamp();
-      if (status.reachable) embed.addFields(field("Players reported by proxy", status.online === null ? "Unavailable" : String(status.online) + (status.max === null ? "" : " / " + status.max), true),
-        field("Response time", String(status.latency) + " ms", true));
-      embed.addFields(field("Bedrock", "Bedrock connectivity is not checked by the Java status query."), field("Seven Crowns", "On hold")); break;
+      return networkStatusPayload(config, status);
     case "apply":
       embed.setTitle("Apply to Eloadoa SMP").setDescription("Complete the website form, then use /claimapplication with your private code to enter staff review. A denied application may have a reapplication cooldown. Use /application to check progress or /applicationreply to answer staff.");
       components = [linkRow([["Application", config.site + "/eloadoa-smp"], ["Server rules", config.site + "/eloadoa-smp/rules"]])]; break;

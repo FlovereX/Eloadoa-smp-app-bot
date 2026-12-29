@@ -1,32 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { EmbedBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder } from "discord.js";
-import { GOLD, GREEN, NO_MENTIONS } from "./ui.js";
+import { networkStatusPayload, STATUS_MARKER } from "./network-status.js";
 
-const RED = 0xd65b65;
 const ID = /^\d{17,20}$/;
-export const STATUS_MARKER = "Eloadoa Network • Live status";
-export function statusBoardPayload(config, status, now = Date.now()) {
-  const reachable = status?.reachable === true;
-  const label = !config.host ? "NOT CONFIGURED" : reachable ? "ONLINE · JAVA PROXY" : "UNREACHABLE · JAVA PROXY";
-  const checked = Math.floor((status?.checkedAt ?? now) / 1000);
-  const embed = new EmbedBuilder().setTitle("ELOADOA NETWORK  /  SERVER STATUS")
-    .setColor(!config.host ? GOLD : reachable ? GREEN : RED)
-    .setDescription("**" + label + "**\n" + (!config.host ? "Waiting for the network address." : reachable ? "The Java proxy responded to its server-list query." : "The bot could not reach the proxy. Backend availability is unknown."))
-    .addFields(
-      { name: "Players", value: reachable && Number.isSafeInteger(status.online) ? String(status.online) + (Number.isSafeInteger(status.max) ? " / " + status.max : "") : "Unavailable", inline: true },
-      { name: "Proxy response time", value: reachable && Number.isSafeInteger(status.latency) ? status.latency + " ms" : "Unavailable", inline: true },
-      { name: "Java Edition", value: config.host ? config.host + ":" + config.javaPort : "Not configured", inline: false },
-      { name: "Bedrock Edition", value: config.host ? config.host + ":" + config.bedrockPort + "\nTransport not separately checked" : "Not configured", inline: false },
-      { name: "Eloadoa SMP", value: status?.backend ? "Live data received · " + status.backend.players + " players (includes hub)" : "Backend not independently verified", inline: false },
-      { name: "Seven Crowns", value: "On hold", inline: true },
-      { name: "Last checked", value: "<t:" + checked + ":R>", inline: true }
-    )
-    .setFooter({ text: STATUS_MARKER });
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Apply").setURL(config.site + "/eloadoa-smp"),
-    new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Rules").setURL(config.site + "/eloadoa-smp/rules"));
-  return { embeds: [embed], components: [row], allowedMentions: NO_MENTIONS };
+export { STATUS_MARKER };
+export function statusBoardPayload(config, status) {
+  return networkStatusPayload(config, status, { board: true });
 }
 export function loadBoardState(file) {
   try {

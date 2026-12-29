@@ -1,3 +1,9 @@
+## 2.9.0
+- Show live proxy player counts in the bot's Discord Watching presence by default, with explicit unreachable, unavailable, and unconfigured states.
+- Use the existing shared status probe and refresh interval; configurable opt-out, no extra intents or channels.
+- Unify /status and the persistent status board, retaining existing board ownership marker, public join addresses, and separate backend/Bedrock uncertainty.
+- Bot-only upgrade; application, verification, and whitelist workflows are unchanged.
+
 ## 2.8.0
 - Persist account-based reapplication cooldowns in the website database; new drafts enter review after a successful Discord claim.
 - Add private staff notes, information requests and applicant replies, denial reason/deadline displays, and individual review-card refresh.

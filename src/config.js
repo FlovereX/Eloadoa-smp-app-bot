@@ -48,6 +48,7 @@ export function loadConfig(env = process.env) {
     throw new Error("SMP_POLL_INTERVAL_MS must be between 10000 and 300000");
   }
   const statusChannelId = id("SMP_STATUS_CHANNEL_ID", true);
+  const presenceEnabled = bool("SMP_PRESENCE_ENABLED", true);
   const statusIntervalMs = Number(env.SMP_STATUS_INTERVAL_MS || 60000);
   if (!Number.isSafeInteger(statusIntervalMs) || statusIntervalMs < 30000 || statusIntervalMs > 900000) throw new Error("SMP_STATUS_INTERVAL_MS must be between 30000 and 900000");
   if (statusChannelId && statusChannelId === env.SMP_BOT_CHANNEL_ID?.trim()) throw new Error("The status channel must be separate from the application review channel");
@@ -77,7 +78,7 @@ export function loadConfig(env = process.env) {
   return Object.freeze({
     token: required("DISCORD_BOT_TOKEN"), guildId: id("SMP_BOT_GUILD_ID"),
     channelId: id("SMP_BOT_CHANNEL_ID"), staffRoleId: id("SMP_BOT_STAFF_ROLE_ID", true),
-    apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, queryHost, queryPort: port("SMP_STATUS_QUERY_PORT", javaPort), pollMs, statusChannelId, statusIntervalMs,
+    apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, queryHost, queryPort: port("SMP_STATUS_QUERY_PORT", javaPort), pollMs, statusChannelId, statusIntervalMs, presenceEnabled,
     statusStateFile: env.SMP_STATUS_STATE_FILE || fileURLToPath(new URL("../data/status-message.json", import.meta.url)),
     announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
     accessEnabled, accessSecret, accessStaffRoleId, approvedRoleId,
