@@ -29,6 +29,8 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
     private HttpClient http;
     private ThreadPoolExecutor workers;
     private BukkitTask task;
+    private VerificationMenu menu;
+    private boolean autoOpenVerificationMenu;
     private final AtomicBoolean sending=new AtomicBoolean();
     private final Map<UUID,Long> linkCooldown=new HashMap<>();
     private final Set<UUID> pending=new HashSet<>();
@@ -54,6 +56,8 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
             active=true;
             if(verificationOnly){
                 Bukkit.getPluginManager().registerEvents(this,this);
+                autoOpenVerificationMenu=getConfig().getBoolean("verification-menu-open-on-join",true);
+                menu=new VerificationMenu(this,workers,this::lookupVerification);
                 getLogger().info("Verification-only bridge enabled. No snapshots or whitelist access.");
             }else{
                 task=Bukkit.getScheduler().runTaskTimer(this,this::capture,40L,interval*20L);
@@ -69,7 +73,11 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         player.sendMessage("§e1. §fIn Discord, use /link to receive a private code.");
         player.sendMessage("§e2. §fHere, run /discordlink <code>.");
         player.sendMessage("§e3. §fCheck /linked in Discord. Staff approval is still required.");
-        player.sendMessage("§7Linking alone does not grant access to survival.");
+        player.sendMessage("§7Linking alone does not grant access to survival. Use /verify to open the menu.");
+        if(autoOpenVerificationMenu)Bukkit.getScheduler().runTaskLater(this,()->{
+            if(active&&menu!=null&&player.isOnline()&&player.getOpenInventory().getTopInventory().getType()==org.bukkit.event.inventory.InventoryType.CRAFTING)
+                menu.open(player);
+        },20L);
     }
     private void warn(String key,String message){
         long now=System.currentTimeMillis();
@@ -134,8 +142,16 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         public void onError(Throwable error){result.completeExceptionally(error);}
         public void onComplete(){result.complete(bytes.toString(StandardCharsets.UTF_8));}
     }
+    private VerificationProtocol.Status lookupVerification(UUID id){
+        try{return VerificationProtocol.decode(request("/bridge/v1/verify-status",VerificationProtocol.lookup(id)));}
+        catch(Exception e){return VerificationProtocol.Status.UNAVAILABLE;}
+    }
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
         if(!(sender instanceof Player player)){sender.sendMessage("This command requires an authenticated Minecraft player.");return true;}
+        if(command.getName().equalsIgnoreCase("verify")){
+            if(!active||menu==null){player.sendMessage("The verification menu is only available in the verification lobby.");return true;}
+            menu.open(player);return true;
+        }
         if(!active||!linkEnabled){player.sendMessage("Discord linking is not available right now.");return true;}
         if(args.length!=1||!args[0].matches("[a-fA-F0-9]{12}")){player.sendMessage("Use /link in Discord, then /discordlink <code> in Minecraft.");return true;}
         UUID id=player.getUniqueId();String name=player.getName(),code=args[0];
@@ -147,7 +163,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
             String message;
             try{
                 message=switch(request(verificationOnly?"/bridge/v1/verify-link":"/bridge/v1/link",BridgeProtocol.link(code,id,name))){
-                    case "{\"kind\":\"success\"}" -> "Discord account linked. This does not change whitelist access.";
+                    case "{\"kind\":\"success\"}" -> "Discord account linked. This does not change whitelist access. Use /verify in the verification lobby.";
                     case "{\"kind\":\"linked\"}" -> "This Minecraft or Discord account is already linked.";
                     case "{\"kind\":\"rate\"}" -> "Too many attempts. Please wait.";
                     case "{\"kind\":\"invalid\"}" -> "Invalid or expired code. Request a new code in Discord.";
@@ -155,9 +171,9 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 };
             }catch(Exception e){message="Link could not be confirmed. Try /linked in Discord before retrying.";}
             String result=message;
-            if(active)try{Bukkit.getScheduler().runTask(this,()->{pending.remove(id);Player p=Bukkit.getPlayer(id);if(p!=null)p.sendMessage(result);});}catch(RuntimeException ignored){}
+            if(active)try{Bukkit.getScheduler().runTask(this,()->{pending.remove(id);Player p=Bukkit.getPlayer(id);if(p!=null){p.sendMessage(result);if(menu!=null&&result.startsWith("Discord account linked."))menu.linked(p);}});}catch(RuntimeException ignored){}
         });}catch(RejectedExecutionException e){pending.remove(id);player.sendMessage("Link service busy. Try again later.");}
         return true;
     }
-    @Override public void onDisable(){active=false;if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
+    @Override public void onDisable(){active=false;if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
 }

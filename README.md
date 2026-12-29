@@ -139,3 +139,7 @@ After deploying, check:
 ## Verification-only server (2.3.0)
 
 An optional separately authenticated Paper server lets new applicants link their accounts without entering survival. See [verification setup](bridge/VERIFICATION.md). Linking is not staff approval or a whitelist grant. Keep legacy Java acceptance paused.
+
+## Verification lobby menu (2.4.0)
+
+EloadoaBridge 0.3.0 adds /verify and /verification on the verification-only Paper server. See [menu setup and testing](bridge/VERIFICATION.md#verification-lobby-menu). The bot 2.4.0 provides a signed UUID-only link status endpoint. Website submission/review status remains unsynchronized until verified application binding is deployed. The menu never grants whitelist access.

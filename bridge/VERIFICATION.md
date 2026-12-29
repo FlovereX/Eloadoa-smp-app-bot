@@ -50,3 +50,14 @@ Register `verify` with the verification server's private address. Check the curr
 7. Approved players can still join survival as before.
 
 Next phase: bind verified Discord identity to a specific website application, record a staff decision and safely grant the verified UUID with auditable confirmation. Keep SMP_ENABLE_JAVA_ACCEPTANCE=false. No automatic access grant is included in phase 1.
+
+## Verification lobby menu
+
+Update the Discord bot to 2.4.0 and replace the verification server's bridge jar with EloadoaBridge 0.3.0. Keep the same config, IP and secret. Do not install a second copy of the bridge or update the SMP plugin just for the menu.
+
+- /verify or /verification opens a protected 45-slot menu, with auto-open on join by default. Set verification-menu-open-on-join: false to disable automatic opening.
+- The player head shows confirmed steps, and the link status comes from the signed verification-only status route. No Discord ID or application details are returned to Minecraft.
+- Application and rules tiles send clickable links. Staff approval and application status are explicitly not synchronized yet. No status is guessed from usernames.
+- After linking, the player can try a normal transfer to the registered Velocity backend named eloadoa. The survival server whitelist is still decisive; a successful link is not an approval. If existing Velocity BungeeCord plugin messaging is disabled, use /server eloadoa instead; do not enable broader message channels solely for this menu.
+
+Test as a linked whitelisted player and a linked unwhitelisted player, with both Java and Bedrock where available. Check that shift-click, drag, hotbar swaps and double-click cannot remove menu items; refreshing goes unavailable when the bot is offline. A failed transfer must not grant survival access.

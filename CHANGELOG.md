@@ -1,3 +1,9 @@
+## 2.4.0
+
+- Add the verification-only Paper menu, live signed link-status checks, and ordinary Velocity transfer requests.
+- Protect inventory clicks and drags; display unknown application/review state without inferring decisions from names.
+- No automatic access grants, no new persistent personal data.
+
 ## 2.3.0
 
 - Add a verification-only private bridge route, isolated with its own IP and HMAC secret.

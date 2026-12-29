@@ -86,6 +86,7 @@ test("actual private HTTP listener accepts a signed snapshot and code only once,
   assert.equal((await post(route,snapshot(Date.now()),false)).status,401);
   assert.equal((await post(route,snapshot(Date.now()))).status,200);assert.equal(snapshots.get().players,3);
   assert.equal((await post("/bridge/v1/whitelist",{})).status,404);
+  assert.equal((await post("/bridge/v1/verify-status",{uuid:player})).status,404);
   const code=links.issue(discord).code, payload={code,uuid:player,name:".BedrockUser"};
   assert.deepEqual(await (await post("/bridge/v1/link",payload)).json(),{kind:"success"});
   assert.deepEqual(await (await post("/bridge/v1/link",payload)).json(),{kind:"invalid"});
@@ -129,6 +130,12 @@ test("verification-only source cannot submit SMP snapshots or sign on behalf of 
     });
   }
   const route="/bridge/v1/verify-link",payload={code:links.issue(discord).code,uuid:player,name:"JavaPlayer"};
+  const lookup="/bridge/v1/verify-status",identity={uuid:player};
+  assert.equal((await post(lookup,identity,"127.0.0.1",verifySecret)).status,403);
+  assert.equal((await post(lookup,identity,"127.0.0.2",secret)).status,401);
+  assert.equal((await post(lookup,{uuid:"bad"},"127.0.0.2",verifySecret)).status,400);
+  assert.equal((await post(lookup,{...identity,discordId:discord},"127.0.0.2",verifySecret)).status,400);
+  assert.deepEqual(await post(lookup,identity,"127.0.0.2",verifySecret),{status:200,body:{kind:"unlinked"}});
   assert.equal((await post(route,payload,"127.0.0.1",verifySecret)).status,403);
   assert.equal((await post(route,payload,"127.0.0.2",secret)).status,401);
   assert.equal((await post("/bridge/v1/snapshot",snapshot(Date.now()),"127.0.0.2",secret)).status,403);
@@ -137,5 +144,23 @@ test("verification-only source cannot submit SMP snapshots or sign on behalf of 
   assert.deepEqual(await post(route,payload,"127.0.0.2",verifySecret),{status:200,body:{kind:"success"}});
   assert.deepEqual(await post(route,payload,"127.0.0.2",verifySecret),{status:200,body:{kind:"invalid"}});
   assert.equal(links.get(discord).uuid,player);
+  assert.deepEqual(await post(lookup,identity,"127.0.0.2",verifySecret),{status:200,body:{kind:"linked"}});
+  assert.deepEqual(await post(lookup,{uuid:player2},"127.0.0.2",verifySecret),{status:200,body:{kind:"unlinked"}});
+  assert.equal(links.unlink(discord),true);
+  assert.deepEqual(await post(lookup,identity,"127.0.0.2",verifySecret),{status:200,body:{kind:"unlinked"}});
   assert.equal((await post("/bridge/v1/snapshot",snapshot(Date.now()),"127.0.0.1",secret)).status,200);
+});
+
+test("link lookup reports only current verified UUID associations, including persisted links",t=>{
+  const file=path.join(temp(t),"links.json");
+  const links=createLinks(file,Date.now,()=>"abcd1234ef56");
+  assert.equal(links.isLinked(player),false);
+  assert.equal(links.redeem(links.issue(discord).code,player,"JavaPlayer").kind,"success");
+  const restored=createLinks(file);
+  assert.equal(restored.isLinked(player),true);
+  assert.equal(restored.isLinked(player2),false);
+  assert.equal(restored.isLinked(discord),false);
+  assert.equal(restored.isLinked(null),false);
+  assert.equal(restored.unlink(discord),true);
+  assert.equal(restored.isLinked(player),false);
 });
