@@ -2,7 +2,7 @@
 # Never install on Velocity or Seven Crowns.
 # Requires a trusted private network and correctly secured Velocity modern forwarding.
 enabled: false
-# smp sends live snapshots; verification only redeems link codes.
+# smp sends live snapshots; verification only links accounts and checks their link state.
 mode: smp
 endpoint: "http://127.0.0.1:9191"
 secret: ""
@@ -10,3 +10,6 @@ interval-seconds: 30
 foreman: true
 guilds: true
 linking: false
+
+# Verification mode only. /verify remains available when automatic opening is disabled.
+verification-menu-open-on-join: true

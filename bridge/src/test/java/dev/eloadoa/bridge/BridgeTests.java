@@ -23,6 +23,24 @@ public final class BridgeTests {
             String data=BridgeProtocol.guilds(file);check(data.contains("\"members\":1"));check(!data.contains(m));check(!data.contains("PrivateUser"));
         }finally{Files.deleteIfExists(file);}
         check(BridgeProtocol.json("\"\\\n").equals("\"\\\"\\\\\\u000a\""));
-        System.out.println("Bridge protocol tests passed.");
+        var id=UUID.fromString("00000000-0000-4000-8000-000000000001");
+        check(VerificationProtocol.lookup(id).equals("{\"uuid\":\""+id+"\"}"));
+        var linked=VerificationProtocol.decode("{\"kind\":\"linked\"}");
+        var unlinked=VerificationProtocol.decode("{\"kind\":\"unlinked\"}");
+        check(VerificationProtocol.confirmedSteps(linked)==1);
+        check(VerificationProtocol.confirmedSteps(unlinked)==0);
+        check(VerificationProtocol.confirmedSteps(VerificationProtocol.Status.CHECKING)==0);
+        check(VerificationProtocol.mayTryTransfer(linked,0));
+        check(!VerificationProtocol.mayTryTransfer(linked,30001));
+        check(!VerificationProtocol.mayTryTransfer(linked,-1));
+        check(!VerificationProtocol.mayTryTransfer(unlinked,0));
+        check(VerificationProtocol.decode("{\"kind\":\"approved\"}")==VerificationProtocol.Status.UNAVAILABLE);
+        check(VerificationProtocol.decode("{\"kind\":\"linked\",\"approved\":true}")==VerificationProtocol.Status.UNAVAILABLE);
+        try(var in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(VerificationProtocol.connect()))){
+            check(in.readUTF().equals("Connect"));
+            check(in.readUTF().equals("eloadoa"));
+            check(in.read()==-1);
+        }
+        System.out.println("Bridge protocol and verification menu protocol tests passed.");
     }
 }
