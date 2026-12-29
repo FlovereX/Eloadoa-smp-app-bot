@@ -148,7 +148,7 @@ test("all review embeds obey Discord text limits even for long input; pending an
   assert.deepEqual(payload.allowedMentions.parse,[]);
 });
 test("every new Discord command produces serializable embeds with correct guide and status", () => {
-  assert.equal(slashCommands.length,17);
+  assert.equal(slashCommands.length,18);
   for (const command of slashCommands) {
     const payload=command.name==="applications"?queuePayload([app]):publicCommand(command.name,config,{reachable:true,online:4,max:20,latency:100});
     assert.ok(payload.embeds[0].toJSON().title);

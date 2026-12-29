@@ -13,3 +13,7 @@ linking: false
 
 # Verification mode only. /verify remains available when automatic opening is disabled.
 verification-menu-open-on-join: true
+
+# SMP only. Separate signing key; leave disabled until explicitly configured.
+access-enabled: false
+access-secret: ""

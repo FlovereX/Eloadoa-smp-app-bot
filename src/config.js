@@ -67,6 +67,12 @@ export function loadConfig(env = process.env) {
       verificationSecret.toLowerCase() === bridgeSecret.toLowerCase())) {
     throw new Error("Verification bridge requires the existing bridge, distinct exact private source IPs and a separate 64-character hexadecimal secret");
   }
+  const accessEnabled = bool("SMP_ACCESS_ENABLED");
+  const accessSecret = env.SMP_ACCESS_SECRET?.trim() || "";
+  const accessStaffRoleId = id("SMP_ACCESS_STAFF_ROLE_ID", true);
+  const approvedRoleId = id("SMP_APPROVED_ROLE_ID", true);
+  if(accessEnabled && (!bridgeEnabled || !bridgeAllowedIp || !accessStaffRoleId || !/^[0-9a-f]{64}$/i.test(accessSecret) || [bridgeSecret,verificationSecret].some(s=>s.toLowerCase()===accessSecret.toLowerCase()))) throw new Error("Access requires the private SMP bridge, exact source IP, staff role and separate secret");
+  if(approvedRoleId && [env.SMP_BOT_GUILD_ID?.trim(),env.SMP_BOT_STAFF_ROLE_ID?.trim(),accessStaffRoleId].includes(approvedRoleId)) throw new Error("Approved role must be separate from admin and staff roles");
   if (bool("SMP_ENABLE_JAVA_ACCEPTANCE")) throw new Error("Legacy name-based acceptance is no longer supported. Set SMP_ENABLE_JAVA_ACCEPTANCE=false. Review-only acceptance uses the new website endpoint.");
   return Object.freeze({
     token: required("DISCORD_BOT_TOKEN"), guildId: id("SMP_BOT_GUILD_ID"),
@@ -74,6 +80,8 @@ export function loadConfig(env = process.env) {
     apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, queryHost, queryPort: port("SMP_STATUS_QUERY_PORT", javaPort), pollMs, statusChannelId, statusIntervalMs,
     statusStateFile: env.SMP_STATUS_STATE_FILE || fileURLToPath(new URL("../data/status-message.json", import.meta.url)),
     announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
+    accessEnabled, accessSecret, accessStaffRoleId, approvedRoleId,
+    accessAuditFile: env.SMP_ACCESS_AUDIT_FILE || fileURLToPath(new URL("../data/access-audit.jsonl", import.meta.url)),
     linkFile: env.SMP_LINK_STATE_FILE || fileURLToPath(new URL("../data/account-links.json", import.meta.url)),
     eventsFile: env.SMP_EVENTS_STATE_FILE || fileURLToPath(new URL("../data/milestones.json", import.meta.url)),
     // Legacy grants are intentionally unsupported. Review decisions do not grant access.

@@ -130,15 +130,21 @@ export function createLinks(file, now=Date.now, random=()=>crypto.randomBytes(6)
     }
   };
 }
-export function startBridge({config,snapshots,links,log=console}){
+export function startBridge({config,snapshots,links,access,log=console}){
   const authenticate=createAuthenticator(config.bridgeSecret);
   const verifyAuthenticate=config.verificationEnabled?createAuthenticator(config.verificationSecret):null;
+  const accessAuthenticate=config.accessEnabled&&access?createAuthenticator(config.accessSecret):null;
   const server=http.createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
-    function respond(code,object){if(res.destroyed)return;res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"});res.end(JSON.stringify(object));}
+    let authenticatedAccess=false;
+    function respond(code,object){if(res.destroyed)return;const body=JSON.stringify(object),headers={"Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"};
+      if(authenticatedAccess)headers["X-Eloadoa-Response-Signature"]=sign(config.accessSecret,"RESPONSE",req.url,req.headers["x-eloadoa-timestamp"],req.headers["x-eloadoa-nonce"],body);
+      res.writeHead(code,headers);res.end(body);}
     try{
       const remote=String(req.socket.remoteAddress||"").replace(/^::ffff:/,"");
       if(!privateIpv4(remote))return respond(403,{error:"forbidden"});
-      if(req.method!=="POST"||!["/bridge/v1/snapshot","/bridge/v1/link","/bridge/v1/verify-link","/bridge/v1/verify-status"].includes(req.url))return respond(404,{error:"not found"});
+      if(req.method!=="POST"||!["/bridge/v1/snapshot","/bridge/v1/link","/bridge/v1/verify-link","/bridge/v1/verify-status","/bridge/v1/access"].includes(req.url))return respond(404,{error:"not found"});
+      const isAccess=req.url==="/bridge/v1/access";
+      if(isAccess&&(!accessAuthenticate||!config.bridgeAllowedIp))return respond(404,{error:"not found"});
       const verification=req.url==="/bridge/v1/verify-link"||req.url==="/bridge/v1/verify-status";
       if(verification&&!verifyAuthenticate)return respond(404,{error:"not found"});
       const allowed=verification?config.verificationIp:config.bridgeAllowedIp;
@@ -148,8 +154,10 @@ export function startBridge({config,snapshots,links,log=console}){
       if(Number(req.headers["content-length"])>MAX_BODY)return respond(413,{error:"too large"});
       const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY){req.destroy();return;}chunks.push(chunk);}
       const body=Buffer.concat(chunks);
-      if(!(verification?verifyAuthenticate:authenticate)(req.method,req.url,req.headers,body))return respond(401,{error:"unauthorized"});
+      if(!(isAccess?accessAuthenticate:verification?verifyAuthenticate:authenticate)(req.method,req.url,req.headers,body))return respond(401,{error:"unauthorized"});
+      authenticatedAccess=isAccess;
       const data=JSON.parse(body.toString("utf8"));
+      if(isAccess)return respond(200,access.receive(data));
       if(req.url.endsWith("/snapshot")){snapshots.accept(data);return respond(200,{kind:"ok"});}
       if(req.url==="/bridge/v1/verify-status"){
         if(!data||typeof data.uuid!=="string"||!UUID.test(data.uuid)||Object.keys(data).length!==1)return respond(400,{error:"invalid request"});

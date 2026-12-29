@@ -30,6 +30,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
     private ThreadPoolExecutor workers;
     private BukkitTask task;
     private VerificationMenu menu;
+    private AccessWorker access;
     private boolean autoOpenVerificationMenu;
     private final AtomicBoolean sending=new AtomicBoolean();
     private final Map<UUID,Long> linkCooldown=new HashMap<>();
@@ -61,7 +62,12 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 getLogger().info("Verification-only bridge enabled. No snapshots or whitelist access.");
             }else{
                 task=Bukkit.getScheduler().runTaskTimer(this,this::capture,40L,interval*20L);
-                getLogger().info("Private snapshot bridge enabled; no whitelist or remote console control.");
+                if(getConfig().getBoolean("access-enabled",false)){
+                    String accessSecret=getConfig().getString("access-secret","");
+                    if(!accessSecret.matches("[a-fA-F0-9]{64}")||accessSecret.equalsIgnoreCase(secret))throw new IllegalArgumentException("Separate access secret required");
+                    access=new AccessWorker(this,endpoint,accessSecret,http);
+                }
+                getLogger().info("Private snapshot bridge enabled; staff access "+(access!=null?"enabled":"disabled")+". No remote console.");
             }
         }catch(RuntimeException e){getLogger().severe("Invalid bridge configuration. Check private endpoint, secret, and interval.");getServer().getPluginManager().disablePlugin(this);}
     }
@@ -126,15 +132,18 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         if(response.statusCode()!=200||response.body().length()>128)throw new java.io.IOException("Invalid reply");
         return response.body();
     }
-    private static final class ShortReply implements HttpResponse.BodySubscriber<String> {
+    static final class ShortReply implements HttpResponse.BodySubscriber<String> {
         private final CompletableFuture<String> result=new CompletableFuture<>();
         private final ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         private Flow.Subscription subscription;
+        private final int limit;
+        ShortReply(){this(128);}
+        ShortReply(int limit){this.limit=limit;}
         public CompletionStage<String> getBody(){return result;}
         public void onSubscribe(Flow.Subscription s){subscription=s;s.request(1);}
         public void onNext(List<ByteBuffer> buffers){
             for(ByteBuffer b:buffers){
-                if(b.remaining()>128-bytes.size()){subscription.cancel();result.completeExceptionally(new java.io.IOException("Oversized reply"));return;}
+                if(b.remaining()>limit-bytes.size()){subscription.cancel();result.completeExceptionally(new java.io.IOException("Oversized reply"));return;}
                 byte[] chunk=new byte[b.remaining()];b.get(chunk);bytes.writeBytes(chunk);
             }
             subscription.request(1);
@@ -175,5 +184,5 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         });}catch(RejectedExecutionException e){pending.remove(id);player.sendMessage("Link service busy. Try again later.");}
         return true;
     }
-    @Override public void onDisable(){active=false;if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
+    @Override public void onDisable(){active=false;if(access!=null)access.close();if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
 }

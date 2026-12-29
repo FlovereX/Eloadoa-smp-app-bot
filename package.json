@@ -1,6 +1,6 @@
 {
   "name": "eloadoa-smp-bot",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": true,
   "description": "Eloadoa Network Discord bot with application reviews, crossplay connection guides and Minecraft status.",
   "type": "module",
