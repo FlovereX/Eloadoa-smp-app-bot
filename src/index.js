@@ -8,6 +8,7 @@ import { loadConfig } from "./config.js";
 import { createSiteApi, CLAIM_CODE, APPLICATION_ID } from "./site-api.js";
 import { loadState, saveState } from "./state.js";
 import { createStatusService } from "./minecraft.js";
+import { createPresenceUpdater } from "./presence.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
 import { createMilestonePublisher } from "./milestones.js";
 import { foremanLive, guildLive } from "./live-ui.js";
@@ -67,7 +68,12 @@ async function getStatusChannel() {
   }
   return channel;
 }
-const updateStatusBoard = createStatusBoard({ config, getChannel: getStatusChannel, status: async () => ({...await status(), backend: snapshots.get()}), botId: () => client.user.id,
+const networkStatus = async () => ({...await status(), backend: snapshots.get()});
+const updatePresence = createPresenceUpdater({
+  config, readStatus: status, isReady: () => !stopping && client.isReady(),
+  setPresence: presence => client.user.setPresence(presence),
+});
+const updateStatusBoard = createStatusBoard({ config, getChannel: getStatusChannel, status: networkStatus, botId: () => client.user.id,
   load: () => loadBoardState(config.statusStateFile), save: next => saveBoardState(config.statusStateFile, next) });
 const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:async()=>{
   const channel=await client.channels.fetch(config.announcementChannelId,{force:true});
@@ -199,7 +205,7 @@ async function onInteraction(interaction) {
     }
     if (name === "status") {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      return interaction.editReply(publicCommand(name, config, await status()));
+      return interaction.editReply(publicCommand(name, config, await networkStatus()));
     }
     return interaction.reply({ ...publicCommand(name, config), flags: MessageFlags.Ephemeral });
   }
@@ -292,9 +298,11 @@ client.once(Events.ClientReady, async () => {
         void milestoneLoop();
       }
     }
-    if (config.statusChannelId) {
+    if (config.statusChannelId || config.presenceEnabled) {
       async function statusLoop() {
-        await updateStatusBoard();
+        // Both use the existing shared proxy probe/cache; presence is active even
+        // if no board channel is configured, and neither task blocks review polling.
+        await Promise.all([updatePresence(), updateStatusBoard()]);
         if (!stopping) statusTimer = setTimeout(statusLoop, config.statusIntervalMs);
       }
       void statusLoop();

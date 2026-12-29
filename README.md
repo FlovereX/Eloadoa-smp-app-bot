@@ -56,6 +56,12 @@ No new environment variables or Minecraft JAR are required. All five new command
 - Requests are limited to one per member per ten minutes, plus a global 15 per minute, within the running process. Rate limits reset on restart; Discord retains successfully sent request cards.
 - Do not send application data to a requester based on a self-reported username alone. Confirm infrastructure encryption at rest, establish a retention/deletion procedure, and ensure the website rejects underage applicants before verification.
 
+## Discord bot profile status
+
+Enabled by default, even without a dedicated status channel. The bot displays a Watching activity with the reported proxy player count, an online-with-unknown-count activity, or an idle presence with an unreachable/unavailable query message. With no query configured, it displays Eloadoa SMP and /apply. The existing query interval (60 seconds by default) and shared cache are reused; no extra Discord gateway intents, new ports, private player identities, or application data are needed. Set `SMP_PRESENCE_ENABLED=false` to turn off profile updates.
+
+The `/status` command now displays the same live network information and links as the status board, but keeps its separate private response and footer. Proxy results do not prove that Bedrock, the SMP backend or every server is reachable. Existing status messages retain their original identifier and are updated in place.
+
 ## Automatic Discord server status
 
 1. Create a separate text channel such as `#server-status`. Allow everyone to view it, deny normal members Send Messages, and allow the bot View Channel, Send Messages, Embed Links and Read Message History.
