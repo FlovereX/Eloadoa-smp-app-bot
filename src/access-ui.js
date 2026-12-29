@@ -13,6 +13,14 @@ export function accessPermission(i,cfg){
   return Boolean(cfg.accessStaffRoleId&&hasReviewPermission(i,cfg)&&privateReviewChannel(i.channel,cfg)&&
     (i.member.roles?.cache?.has(cfg.accessStaffRoleId)||Array.isArray(i.member.roles)&&i.member.roles.includes(cfg.accessStaffRoleId)));
 }
+export async function sendWelcome(client,config,current){
+  if(!config.notifyApplicants||!current.discordUserId||!config.host)return false;
+  const user=await client.users.fetch(current.discordUserId);
+  if(user.bot)return false;
+  await user.send({embeds:[new EmbedBuilder().setColor(0x45bb78).setTitle("Welcome to Eloadoa SMP").setDescription("Staff confirmed your Minecraft UUID is on the SMP whitelist. Connect through the network hub; other access restrictions may still apply.")
+    .addFields({name:current.edition==="bedrock"?"Bedrock Edition":"Java Edition",value:config.host+":"+(current.edition==="bedrock"?config.bedrockPort:config.javaPort)},{name:"Server rules",value:config.site+"/eloadoa-smp/rules"}).setFooter({text:"Eloadoa Network"})],allowedMentions:mentions});
+  return true;
+}
 export function createAccessInteraction({config,queue,api,client,getChannel}){
   const pending=new Map();
   const reply=(i,content)=>i.reply({content,flags:MessageFlags.Ephemeral,allowedMentions:mentions});
@@ -31,12 +39,7 @@ export function createAccessInteraction({config,queue,api,client,getChannel}){
       try{
         const current=await api.get(job.application);
         if(approvedApplication(current,job)&&current.discordUserId===app.discordUserId&&config.host){
-          const user=await client.users.fetch(current.discordUserId);
-          if(!user.bot){
-            await user.send({embeds:[new EmbedBuilder().setColor(0x45bb78).setTitle("Welcome to Eloadoa SMP").setDescription("Staff confirmed your Minecraft UUID is on the SMP whitelist. Connect through the network hub; other access restrictions may still apply.")
-              .addFields({name:current.edition==="bedrock"?"Bedrock Edition":"Java Edition",value:config.host+":"+(current.edition==="bedrock"?config.bedrockPort:config.javaPort)},{name:"Server rules",value:config.site+"/eloadoa-smp/rules"}).setFooter({text:"Eloadoa Network"})],allowedMentions:mentions});
-            content+=" Welcome DM delivered.";
-          }
+          if(await sendWelcome(client,config,current))content+=" Welcome DM delivered.";
         }
       }catch{content+=" Welcome DM could not be confirmed.";}
     }

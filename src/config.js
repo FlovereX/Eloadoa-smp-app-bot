@@ -81,6 +81,7 @@ export function loadConfig(env = process.env) {
     statusStateFile: env.SMP_STATUS_STATE_FILE || fileURLToPath(new URL("../data/status-message.json", import.meta.url)),
     announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
     accessEnabled, accessSecret, accessStaffRoleId, approvedRoleId,
+    applicationAccessFile: env.SMP_APPLICATION_ACCESS_FILE || fileURLToPath(new URL("../data/application-access.json", import.meta.url)),
     accessAuditFile: env.SMP_ACCESS_AUDIT_FILE || fileURLToPath(new URL("../data/access-audit.jsonl", import.meta.url)),
     linkFile: env.SMP_LINK_STATE_FILE || fileURLToPath(new URL("../data/account-links.json", import.meta.url)),
     eventsFile: env.SMP_EVENTS_STATE_FILE || fileURLToPath(new URL("../data/milestones.json", import.meta.url)),
