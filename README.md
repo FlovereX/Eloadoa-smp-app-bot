@@ -18,6 +18,10 @@ Discord companion for Eloadoa SMP. Builds on the original website application bo
 | /unlink confirm:true | Remove your account link (does not revoke access) |
 | /applications | Private staff-only application counts and queue |
 | /help | Command directory |
+| /terms, /privacy | Public policy links (private response) |
+| /support | Private support guidance |
+| /mydata | Your Discord ID and active Minecraft link, not application answers |
+| /datarequest type:access/correction/deletion confirm:true | Send a private request card to staff |
 
 Commands are scoped to the configured Discord guild and responses are private to the caller. Detailed review cards remain in the configured staff-only channel. Review cards include Accept and Deny controls, an optional denial reason modal, bounded applicant text, staff decision labels, and website-state reconciliation. The bot uses gold/green/purple Eloadoa-themed embeds.
 
@@ -30,6 +34,18 @@ Commands are scoped to the configured Discord guild and responses are private to
 5. In Discord, make the application channel private: deny View Channel for @everyone and allow only reviewers and the bot. Give the bot View Channel, Send Messages, Embed Links, and Read Message History. Set SMP_BOT_STAFF_ROLE_ID to your reviewer role, or leave empty to require Manage Server.
 6. Keep the bot and applications.commands scopes on the Discord installation. Enable Server Members Intent in the Developer Portal if SMP_NOTIFY_APPLICANTS=true. Disable that env option if you do not want even neutral automatic DM notifications.
 7. Run npm test, then npm start. Commands are registered only in the configured Discord guild; unrelated guild commands belonging to the app are preserved.
+
+## Privacy and support (2.2.0)
+
+No new environment variables or Minecraft JAR are required. All five new commands are guild-scoped and replies are ephemeral.
+
+- `/terms`, `/privacy`, and `/support` link to the current published policies and explain how to reach staff privately.
+- `/mydata` shows only the invoking user's Discord ID and their active, authenticated Minecraft account link (if available). It cannot safely export website application answers because the old website stores a self-reported Discord username.
+- `/datarequest` requires a request type and explicit confirmation. The bot posts only a Discord user ID, request type, random reference and date in the existing private application-review channel. No new local data store, free-text intake, automatic deletion or DM is introduced.
+- Reviewers must verify identity privately, process the request in the applicable website, Discord review cards, account-link store and other retained records, and communicate the outcome. Only then select **Handled: remove request card**. The button removes the card itself; it does not perform any deletion on another system.
+- The request feature fails closed if @everyone or explicit non-reviewer roles or members can view the review channel. Set the existing reviewer role (or Manage Server fallback) appropriately and review Discord administrator access. Use role-based staff access rather than per-member View Channel overrides. The bot's own managed role and user are allowed.
+- Requests are limited to one per member per ten minutes, plus a global 15 per minute, within the running process. Rate limits reset on restart; Discord retains successfully sent request cards.
+- Do not send application data to a requester based on a self-reported username alone. Confirm infrastructure encryption at rest, establish a retention/deletion procedure, and ensure the website rejects underage applicants before verification.
 
 ## Automatic Discord server status
 
