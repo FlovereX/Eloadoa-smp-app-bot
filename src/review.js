@@ -25,18 +25,15 @@ export function parseReviewAction(customId) {
   if (!match || !APPLICATION_ID.test(match[2])) return null;
   return { action: match[1], id: match[2] };
 }
-export function acceptanceProblem(application, config) {
-  if (application.edition !== "java") {
-    return "Bedrock and other non-Java acceptance is disabled here because the website still uses a Java-only whitelist. Staff must verify the correct Floodgate identity before enabling this workflow.";
-  }
-  if (!config.javaAcceptance) return "Java acceptance is paused. Verified admission and whitelist grants are not enabled.";
-  if (!/^[A-Za-z0-9_]{3,16}$/.test(application.minecraftUsername || "")) return "The Java username is invalid; verify it before accepting.";
+export function acceptanceProblem(application) {
+  if (!["java", "bedrock"].includes(application.edition)) return "Unsupported Minecraft edition.";
+  if (application.edition === "java" && !/^[A-Za-z0-9_]{3,16}$/.test(application.minecraftUsername || "")) return "The Java username is invalid; verify it before accepting.";
   return null;
 }
 export function createReviewService(api, config) {
   const busy = new Set();
   return {
-    async decide(id, status, reason) {
+    async decide(id, status, reason, reviewerId) {
       if (!APPLICATION_ID.test(id || "") || !["accepted", "denied"].includes(status)) throw new Error("Invalid review action");
       if (busy.has(id)) return { kind: "busy" };
       busy.add(id);
@@ -45,12 +42,11 @@ export function createReviewService(api, config) {
         if (!application) return { kind: "missing" };
         if (application.status !== "pending") return { kind: "already", application };
         if (status === "accepted") {
-          const problem = acceptanceProblem(application, config);
+          const problem = acceptanceProblem(application);
           if (problem) return { kind: "blocked", problem };
         }
         try {
-          application = await api.update(id, status, reason);
-          return { kind: "success", application };
+          return await api.update(id, status, reason, reviewerId);
         } catch {
           // A timeout may happen after the website commits. Do not retry an ambiguous mutation.
           const current = await api.get(id).catch(() => null);

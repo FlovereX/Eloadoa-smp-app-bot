@@ -67,7 +67,7 @@ export function loadConfig(env = process.env) {
       verificationSecret.toLowerCase() === bridgeSecret.toLowerCase())) {
     throw new Error("Verification bridge requires the existing bridge, distinct exact private source IPs and a separate 64-character hexadecimal secret");
   }
-  if (bridgeEnabled && bool("SMP_ENABLE_JAVA_ACCEPTANCE")) throw new Error("Legacy acceptance cannot be enabled with verified account linking. Keep SMP_ENABLE_JAVA_ACCEPTANCE=false.");
+  if (bool("SMP_ENABLE_JAVA_ACCEPTANCE")) throw new Error("Legacy name-based acceptance is no longer supported. Set SMP_ENABLE_JAVA_ACCEPTANCE=false. Review-only acceptance uses the new website endpoint.");
   return Object.freeze({
     token: required("DISCORD_BOT_TOKEN"), guildId: id("SMP_BOT_GUILD_ID"),
     channelId: id("SMP_BOT_CHANNEL_ID"), staffRoleId: id("SMP_BOT_STAFF_ROLE_ID", true),
@@ -76,8 +76,8 @@ export function loadConfig(env = process.env) {
     announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
     linkFile: env.SMP_LINK_STATE_FILE || fileURLToPath(new URL("../data/account-links.json", import.meta.url)),
     eventsFile: env.SMP_EVENTS_STATE_FILE || fileURLToPath(new URL("../data/milestones.json", import.meta.url)),
-    // Site still uses its old whitelist target. Do not enable acceptance until an operator checks it.
-    javaAcceptance: bool("SMP_ENABLE_JAVA_ACCEPTANCE"),
+    // Legacy grants are intentionally unsupported. Review decisions do not grant access.
+    javaAcceptance: false,
     notifyApplicants: bool("SMP_NOTIFY_APPLICANTS", true),
     dataFile: env.SMP_BOT_DATA_FILE || fileURLToPath(new URL("../data/posted-applications.json", import.meta.url)),
   });

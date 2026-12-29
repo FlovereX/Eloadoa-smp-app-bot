@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { Client, GatewayIntentBits, MessageFlags, Events, PermissionsBitField } from "discord.js";
 import { loadConfig } from "./config.js";
-import { createSiteApi } from "./site-api.js";
+import { createSiteApi, CLAIM_CODE } from "./site-api.js";
 import { loadState, saveState } from "./state.js";
 import { createStatusService } from "./minecraft.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
@@ -11,7 +11,7 @@ import { createStatusBoard, loadBoardState, saveBoardState } from "./status-boar
 import { createReviewService, hasReviewPermission, privateReviewChannel, applicationMessageId, parseReviewAction } from "./review.js";
 import { createPoller } from "./poller.js";
 import { createPrivacyRequests, myDataPayload, parsePrivacyAction, policyPayload } from "./privacy.js";
-import { denyModal, reviewPayload, publicCommand, queuePayload, slashCommands, NO_MENTIONS } from "./ui.js";
+import { denyModal, reviewPayload, publicCommand, queuePayload, slashCommands, NO_MENTIONS, ownApplicationsPayload } from "./ui.js";
 
 let config, state;
 try {
@@ -25,7 +25,7 @@ const api = createSiteApi(config);
 const review = createReviewService(api, config);
 const status = createStatusService(config);
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, ...(config.notifyApplicants ? [GatewayIntentBits.GuildMembers] : [])],
+  intents: [GatewayIntentBits.Guilds],
   allowedMentions: NO_MENTIONS,
 });
 let guild, pollTimer, statusTimer, milestoneTimer, bridgeServer, links, stopping = false;
@@ -62,25 +62,25 @@ const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapsho
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
   return channel;
 }});
-const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config });
+const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant });
 
 async function notifyApplicant(application) {
-  // The site stores a typed username, not a verified Discord user ID.
-  // A match is only a hint; do not send review results, reasons, age, or private access info.
-  if (!config.notifyApplicants) return "disabled";
-  const name = typeof application.discordUsername === "string" ? application.discordUsername.trim().replace(/^@/, "") : "";
-  if (!/^[a-z0-9_.]{2,32}$/i.test(name)) return "no valid username";
-  try {
-    const members = await guild.members.fetch({ query: name, limit: 5, time: 5000 });
-    const matching = [...members.values()].filter(m => !m.user.bot && m.user.username.toLowerCase() === name.toLowerCase());
-    if (matching.length !== 1) return "no exact member match";
-    await matching[0].send({ content: "There may be an update to an Eloadoa SMP application associated with your Discord username. Please contact Eloadoa staff to confirm your application and access.", allowedMentions: NO_MENTIONS });
-    return "neutral update sent";
-  } catch { return "unable to send (DMs may be closed)"; }
+  if (!config.notifyApplicants || !application.discordUserId) return;
+  const user = await client.users.fetch(application.discordUserId);
+  if (user.bot) return;
+  await user.send({content: "Your Eloadoa SMP application review was updated: " + application.status + ". Use /application in the Eloadoa Discord to check the current status. Acceptance is not a whitelist grant.", allowedMentions: NO_MENTIONS});
+}
+const claimAttempts = new Map();
+function allowClaim(userId) {
+  const now = Date.now();
+  for (const [id, deadline] of claimAttempts) if (deadline <= now) claimAttempts.delete(id);
+  if (claimAttempts.has(userId) || claimAttempts.size >= 10000) return false;
+  claimAttempts.set(userId, now + 5000);
+  return true;
 }
 async function handleDecision(interaction, id, status, reason) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const result = await review.decide(id, status, reason);
+  const result = await review.decide(id, status, reason, interaction.user.id);
   if (result.kind === "busy") return interaction.editReply("Another reviewer is processing this application.");
   if (result.kind === "missing") return interaction.editReply("This application no longer exists on the website.");
   if (result.kind === "blocked") return interaction.editReply(result.problem);
@@ -94,13 +94,12 @@ async function handleDecision(interaction, id, status, reason) {
   let card = "updated";
   try {
     await interaction.message.edit(reviewPayload(result.application, config, interaction.user.username + " (" + interaction.user.id + ")"));
-    poller.record(id, interaction.message.id, result.application.status);
+    // The poller persists the status transition and handles optional notifications.
   } catch {
     card = "not updated; polling will reconcile it";
     console.error("A confirmed website decision could not be recorded in the review channel.");
   }
-  const dm = await notifyApplicant(result.application);
-  await interaction.editReply("Application " + result.application.status + " on the website.\nReview card: " + card + ".\nApplicant notice: " + dm + "." +
+  await interaction.editReply("Application " + result.application.status + " on the website.\nReview card: " + card + ".\nApplicant can check /application. Optional claimed-account DMs are handled by the next poll." +
     (status === "accepted" ? "\nConfirm whitelist/access on the correct server before telling the player they can join." : ""));
 }
 async function onInteraction(interaction) {
@@ -108,6 +107,20 @@ async function onInteraction(interaction) {
   const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
   if (interaction.isChatInputCommand()) {
     const name = interaction.commandName;
+    if (name === "claimapplication" || name === "application") {
+      if (interaction.user.bot) return reply("This command is for applicants.");
+      if (name === "claimapplication") {
+        const code = interaction.options.getString("code", true).trim();
+        if (!CLAIM_CODE.test(code)) return reply("Enter the 32-character private code from your website receipt.");
+        if (!allowClaim(interaction.user.id)) return reply("Please wait a few seconds before trying another code.");
+        await interaction.deferReply({flags:MessageFlags.Ephemeral});
+        const result=await api.claim(interaction.user.id,code);
+        if(result.kind!=="claimed") return interaction.editReply({content:"This code is invalid, expired or already used. Check /application or contact staff privately.",allowedMentions:NO_MENTIONS});
+        return interaction.editReply({...ownApplicationsPayload([result.application]),content:"Application claimed successfully. Use /application to check your status."});
+      }
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      return interaction.editReply(ownApplicationsPayload(await api.own(interaction.user.id)));
+    }
     if (name === "applications") {
       if (!hasReviewPermission(interaction, config) || !privateReviewChannel(interaction.channel, config)) return reply("Use this command in the private review channel with a staff role.");
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -210,7 +223,7 @@ client.once(Events.ClientReady, async () => {
       if (existing) await guild.commands.edit(existing.id, command);
       else await guild.commands.create(command);
     }
-    console.log("Eloadoa Network bot ready; private review channel verified. Java acceptance " + (config.javaAcceptance ? "enabled" : "paused") + ".");
+    console.log("Eloadoa Network bot ready; private review channel verified. Review-only acceptance; whitelist grants disabled.");
     async function loop() {
       await poller.poll();
       if (!stopping) pollTimer = setTimeout(loop, config.pollMs);

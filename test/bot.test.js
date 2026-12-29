@@ -32,8 +32,8 @@ test("config preserves existing host:port env and defaults to Bedrock port and s
   assert.equal(config.javaPort, 6868);
   assert.equal(config.bedrockPort, 19132);
   assert.equal(config.javaAcceptance, false);
-  assert.equal(loadConfig({...env,SMP_JAVA_PORT:"25565",SMP_ENABLE_JAVA_ACCEPTANCE:"true"}).javaPort,25565);
-  assert.equal(loadConfig({...env,SMP_ENABLE_JAVA_ACCEPTANCE:"true"}).javaAcceptance,true);
+  assert.equal(loadConfig({...env,SMP_JAVA_PORT:"25565"}).javaPort,25565);
+  assert.throws(()=>loadConfig({...env,SMP_ENABLE_JAVA_ACCEPTANCE:"true"}),/no longer supported/);
 });
 test("invalid secret, origin, host, port, role and polling values are rejected", () => {
   for (const override of [
@@ -85,36 +85,36 @@ test("site adapter uses exact authorized endpoints, timeout and validates respon
   const api=createSiteApi(config,async(url,opts)=>{
     calls.push({url,opts});
     const body=opts.body?JSON.parse(opts.body):null;
-    const data=body?{...app,status:body.status}:url.includes("?id=")?app:[app];
+    const data=body?{kind:"success",application:{...app,status:body.status}}:url.includes("?id=")?app:[app];
     return new Response(JSON.stringify(data));
   });
   assert.deepEqual(await api.list(),[app]);
   assert.deepEqual(await api.get(id),app);
-  assert.equal((await api.update(id,"denied","reason")).status,"denied");
+  assert.equal((await api.update(id,"denied","reason",staffRoleId)).application.status,"denied");
   assert.equal(calls[0].opts.redirect,"error");
   assert.ok(calls[0].opts.signal instanceof AbortSignal);
   assert.equal(calls[0].opts.headers.Authorization,"Bearer local-test");
-  assert.deepEqual(JSON.parse(calls[2].opts.body),{id,status:"denied",denyReason:"reason"});
+  assert.deepEqual(JSON.parse(calls[2].opts.body),{action:"review", userId:staffRoleId,id,status:"denied",denyReason:"reason"});
   const bad=createSiteApi(config,async()=>new Response(JSON.stringify({...app,id:id2})));
   await assert.rejects(bad.get(id),/Wrong application ID/);
-  await assert.rejects(bad.update(id,"accepted"),/confirm/);
+  await assert.rejects(bad.update(id,"accepted",undefined,staffRoleId),/confirm/);
   const failed=createSiteApi(config,async()=>new Response("do not log this body",{status:403}));
   await assert.rejects(failed.list(),/HTTP 403/);
 });
-test("Bedrock and paused/invalid Java acceptance cannot mutate the legacy site", async () => {
+test("Java and Bedrock review-only acceptance works; cracked and invalid Java are blocked", async () => {
   let mutations=0;
-  for(const [application,cfg] of [[{...app,edition:"bedrock"},enabled],[app,config],[{...app,minecraftUsername:"bad name"},enabled]]) {
-    const service=createReviewService({get:async()=>application,update:async()=>{mutations++;}},cfg);
-    assert.equal((await service.decide(id,"accepted")).kind,"blocked");
+  for(const application of [app,{...app,edition:"bedrock"},{...app,edition:"cracked"},{...app,minecraftUsername:"bad name"}]) {
+    const service=createReviewService({get:async()=>application,update:async(id,status)=>{mutations++;return {kind:"success",application:{...application,status}};}},config);
+    assert.equal((await service.decide(id,"accepted",undefined,staffRoleId)).kind, ["cracked"].includes(application.edition)||application.minecraftUsername==="bad name"?"blocked":"success");
   }
-  assert.equal(mutations,0);
+  assert.equal(mutations,2);
 });
 test("same-application concurrent decisions and already resolved records cannot mutate twice", async () => {
   let current={...app}, calls=0, finish;
   const wait=new Promise(resolve=>{finish=resolve;});
   const service=createReviewService({
     get:async()=>current,
-    update:async(id,status)=>{calls++;await wait;return current={...current,status};}
+    update:async(id,status)=>{calls++;await wait;current={...current,status};return {kind:"success",application:current};}
   },enabled);
   const first=service.decide(id,"accepted");
   assert.equal((await service.decide(id,"denied")).kind,"busy");
@@ -142,13 +142,13 @@ test("all review embeds obey Discord text limits even for long input; pending an
   assert.ok(json.fields.reduce((n,f)=>n+f.name.length+f.value.length,0)+json.title.length+json.footer.text.length<6000);
   assert.ok(payload.components[0].toJSON().components.every(b=>b.disabled));
   assert.equal(reviewPayload(app,enabled).components[0].toJSON().components[0].disabled,false);
-  assert.equal(reviewPayload({...app,edition:"bedrock"},enabled).components[0].toJSON().components[0].disabled,true);
-  assert.equal(reviewPayload(app,config).components[0].toJSON().components[0].disabled,true);
+  assert.equal(reviewPayload({...app,edition:"bedrock"},enabled).components[0].toJSON().components[0].disabled,false);
+  assert.equal(reviewPayload(app,config).components[0].toJSON().components[0].disabled,false);
   assert.equal(clip("abc",3),"abc");
   assert.deepEqual(payload.allowedMentions.parse,[]);
 });
 test("every new Discord command produces serializable embeds with correct guide and status", () => {
-  assert.equal(slashCommands.length,15);
+  assert.equal(slashCommands.length,17);
   for (const command of slashCommands) {
     const payload=command.name==="applications"?queuePayload([app]):publicCommand(command.name,config,{reachable:true,online:4,max:20,latency:100});
     assert.ok(payload.embeds[0].toJSON().title);
@@ -241,7 +241,7 @@ test("a failed state write leaves the previous state intact and recovers the sen
   assert.equal(channel.sends,1);
   assert.equal(state.get(id).status,"pending");
 });
-test("existing pending cards get refreshed on restart when Java acceptance is enabled", async () => {
+test("existing pending cards get refreshed on restart for review-only acceptance", async () => {
   const channel=fakeChannel(),state=new Map([[id,{messageId:msgId,status:"pending"}]]);
   const original=channel.card(reviewPayload(app,config));channel.cards.set(msgId,original);
   const poller=createPoller({api:{list:async()=>[app]},getChannel:async()=>channel,botId:()=>botId,state,persist:()=>{},config:enabled});
@@ -249,4 +249,29 @@ test("existing pending cards get refreshed on restart when Java acceptance is en
   assert.equal(channel.sends,0);
   assert.equal(channel.edits,1);
   assert.equal(original.last.components[0].toJSON().components[0].disabled,false);
+});
+
+test("claim and status use Discord ID, one-time code, and POST; an old website cannot fall back to unsafe PUT", async()=>{
+ const calls=[];const code="a".repeat(32);
+ const api=createSiteApi(config,async(url,opts)=>{
+   const body=JSON.parse(opts.body);calls.push({url,method:opts.method,body});
+   return new Response(JSON.stringify(body.action==="claim"?{kind:"claimed",application:app}:{applications:[app]}));
+ });
+ assert.equal((await api.claim(staffRoleId,code)).kind,"claimed");
+ assert.deepEqual(await api.own(staffRoleId),[app]);
+ assert.ok(calls.every(c=>c.url.endsWith("/api/smp-applications/discord")&&c.method==="POST"&&c.body.userId===staffRoleId));
+ await assert.rejects(api.claim(staffRoleId,"bad"),/Invalid claim/);
+ await assert.rejects(api.own("somebody"),/Invalid Discord ID/);
+ let attempts=0;
+ const old=createSiteApi(config,async(url,opts)=>{attempts++;assert.equal(opts.method,"POST");return new Response("not found",{status:404});});
+ await assert.rejects(old.update(id,"accepted",undefined,staffRoleId),/404/);assert.equal(attempts,1);
+});
+test("claim changes update pending card; decisions notify claimed IDs only once",async()=>{
+ const channel=fakeChannel(),state=new Map(),notices=[];
+ let applications=[app];
+ const poller=createPoller({api:{list:async()=>applications},getChannel:async()=>channel,botId:()=>botId,state,persist:()=>{},config:{...config,notifyApplicants:true},notify:async a=>notices.push(a.discordUserId)});
+ await poller.poll();applications=[{...app,discordUserId:staffRoleId}];await poller.poll();
+ assert.ok(channel.cards.get(state.get(id).messageId).embeds[0].fields.some(f=>f.value.includes(staffRoleId)));
+ applications=[{...applications[0],status:"accepted"}];await poller.poll();await poller.poll();assert.deepEqual(notices,[staffRoleId]);
+ applications.push({...app,id:id2});await poller.poll();applications[1]={...applications[1],status:"denied"};await poller.poll();assert.deepEqual(notices,[staffRoleId]);
 });

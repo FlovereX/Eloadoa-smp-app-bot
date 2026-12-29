@@ -1,14 +1,16 @@
+export const DISCORD_ID = /^\d{17,20}$/;
+export const CLAIM_CODE = /^[0-9a-f]{32}$/i;
 export const APPLICATION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const STATUSES = new Set(["pending", "accepted", "denied"]);
 export function validateApplication(application) {
-  if (!application || !APPLICATION_ID.test(application.id || "") || !STATUSES.has(application.status)) {
+  if (!application || !APPLICATION_ID.test(application.id || "") || !STATUSES.has(application.status) || (application.discordUserId != null && (typeof application.discordUserId !== "string" || !DISCORD_ID.test(application.discordUserId)))) {
     throw new Error("Invalid application response");
   }
   return application;
 }
 export function createSiteApi(config, fetcher = fetch) {
-  async function call(query = "", method = "GET", body) {
-    const response = await fetcher(config.site + "/api/smp-applications" + query, {
+  async function call(query = "", method = "GET", body, path = "") {
+    const response = await fetcher(config.site + "/api/smp-applications" + path + query, {
       method, redirect: "error", signal: AbortSignal.timeout(12000),
       headers: { Authorization: "Bearer " + config.apiKey, Accept: "application/json", "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -29,13 +31,29 @@ export function createSiteApi(config, fetcher = fetch) {
       if (validateApplication(application).id !== id) throw new Error("Wrong application ID from website");
       return application;
     },
-    async update(id, status, denyReason) {
-      if (!APPLICATION_ID.test(id) || !["accepted", "denied"].includes(status)) throw new Error("Invalid decision");
-      const application = validateApplication(await call("", "PUT", {
-        id, status, ...(status === "denied" && denyReason ? { denyReason: denyReason.slice(0, 500) } : {}),
-      }));
-      if (application.id !== id || application.status !== status) throw new Error("Website did not confirm the requested decision");
-      return application;
+    async claim(userId, code) {
+      if (!DISCORD_ID.test(userId) || !CLAIM_CODE.test(code)) throw new Error("Invalid claim request");
+      const result = await call("", "POST", { action:"claim", userId, code }, "/discord");
+      if (result?.kind === "unavailable") return result;
+      if (result?.kind !== "claimed") throw new Error("Invalid claim response");
+      return {kind:"claimed", application: validateApplication(result.application)};
+    },
+    async own(userId) {
+      if (!DISCORD_ID.test(userId)) throw new Error("Invalid Discord ID");
+      const result = await call("", "POST", { action:"status", userId }, "/discord");
+      if (!Array.isArray(result?.applications) || result.applications.length > 10) throw new Error("Invalid status response");
+      return result.applications.map(validateApplication);
+    },
+    async update(id, status, denyReason, userId) {
+      if (!APPLICATION_ID.test(id) || !["accepted", "denied"].includes(status) || !DISCORD_ID.test(userId || "")) throw new Error("Invalid decision");
+      // Never fall back to the old whitelist-triggering PUT endpoint.
+      const result = await call("", "POST", {action:"review", userId, id, status,
+        ...(status === "denied" && denyReason ? {denyReason: denyReason.slice(0, 500)} : {})}, "/discord");
+      if (result?.kind === "missing") return result;
+      if (!["success", "already"].includes(result?.kind)) throw new Error("Website did not confirm the decision");
+      const application = validateApplication(result.application);
+      if (application.id !== id || (result.kind === "success" && application.status !== status)) throw new Error("Website did not confirm the requested decision");
+      return {kind:result.kind, application};
     },
   };
 }

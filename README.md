@@ -16,6 +16,8 @@ Discord companion for Eloadoa SMP. Builds on the original website application bo
 | /link | Private, one-time Minecraft linking code |
 | /linked | View your linked Minecraft UUID and name |
 | /unlink confirm:true | Remove your account link (does not revoke access) |
+| /claimapplication code | Privately claim your website application receipt |
+| /application | Private status of your claimed applications |
 | /applications | Private staff-only application counts and queue |
 | /help | Command directory |
 | /terms, /privacy | Public policy links (private response) |
@@ -32,7 +34,7 @@ Commands are scoped to the configured Discord guild and responses are private to
 3. Use Node.js 22 or 24 (the bot is tested on Node.js 24). Install exactly the locked dependencies with npm ci.
 4. Compare .env.example with your current .env. Add the public Velocity hostname/IP (not a Paper backend), Java port 6868 and Bedrock 19132. The legacy host:port notation still works; explicit SMP_JAVA_PORT overrides it. Leave the address unset if it should not yet be shared with Discord members.
 5. In Discord, make the application channel private: deny View Channel for @everyone and allow only reviewers and the bot. Give the bot View Channel, Send Messages, Embed Links, and Read Message History. Set SMP_BOT_STAFF_ROLE_ID to your reviewer role, or leave empty to require Manage Server.
-6. Keep the bot and applications.commands scopes on the Discord installation. Enable Server Members Intent in the Developer Portal if SMP_NOTIFY_APPLICANTS=true. Disable that env option if you do not want even neutral automatic DM notifications.
+6. Keep the bot and applications.commands scopes on the Discord installation. No privileged Members intent is needed. Set SMP_NOTIFY_APPLICANTS=false to disable optional claimed-account DMs.
 7. Run npm test, then npm start. Commands are registered only in the configured Discord guild; unrelated guild commands belonging to the app are preserved.
 
 ## Privacy and support (2.2.0)
@@ -40,7 +42,7 @@ Commands are scoped to the configured Discord guild and responses are private to
 No new environment variables or Minecraft JAR are required. All five new commands are guild-scoped and replies are ephemeral.
 
 - `/terms`, `/privacy`, and `/support` link to the current published policies and explain how to reach staff privately.
-- `/mydata` shows only the invoking user's Discord ID and their active, authenticated Minecraft account link (if available). It cannot safely export website application answers because the old website stores a self-reported Discord username.
+- `/mydata` shows only the invoking user's Discord ID and their active, authenticated Minecraft account link (if available). It cannot safely export website application answers because /mydata is not a full application export. Use /application for your claimed review status.
 - `/datarequest` requires a request type and explicit confirmation. The bot posts only a Discord user ID, request type, random reference and date in the existing private application-review channel. No new local data store, free-text intake, automatic deletion or DM is introduced.
 - Reviewers must verify identity privately, process the request in the applicable website, Discord review cards, account-link store and other retained records, and communicate the outcome. Only then select **Handled: remove request card**. The button removes the card itself; it does not perform any deletion on another system.
 - The request feature fails closed if @everyone or explicit non-reviewer roles or members can view the review channel. Set the existing reviewer role (or Manage Server fallback) appropriately and review Discord administrator access. Use role-based staff access rather than per-member View Channel overrides. The bot's own managed role and user are allowed.
@@ -100,7 +102,7 @@ Enable linking only after verifying proxy authentication and Floodgate/Java iden
 
 The bridge reads Foreman v2 variables and schema 2/3 guild files and exports only aggregate materials, phase, guild name/tag/XP/member count, and a player count. Absent/incompatible data is shown as unknown, and snapshots older than two minutes are discarded. No player member list or player inventory is published. Keep the secret and server logs private; link codes are single-use and expire in ten minutes.
 
-**Linking is not automatic admission.** Existing authenticated players can link, but unwhitelisted applicants cannot currently reach the shared hub for verification. The website still has the legacy self-reported-name whitelist path. Keep acceptance paused; do not enable legacy acceptance with the bridge. The next release must provide verified onboarding (separate controlled login or equivalent), bind the application to the verified Discord/Minecraft UUID, and update the website's acceptance/whitelist workflow to be edition-aware, conditional and verifiable. Unlinking removes only the stored identity, not server access. No automatic whitelist changes are made by this bridge.
+**Linking is not automatic admission.** A separate verification server is optional. Without one, staff verify Minecraft ownership manually before granting access. Claiming an application proves the Discord association, not Minecraft identity. Unlinking does not change server access.
 
 Back up `data/account-links.json`, `data/milestones.json`, and the existing application/status state. No tokens or live state belong in GitHub.
 
@@ -108,18 +110,14 @@ Build the Paper plugin with Java 21 and `mvn -f bridge/pom.xml clean verify`; ou
 
 ## Application decisions and whitelist safety
 
-The existing website contract is GET /api/smp-applications (all records), GET with an id, and PUT with id/status/optional denyReason. The bot uses the existing bearer key and no new API route. The site currently tries a best-effort Java whitelist command through its historical Pterodactyl Client API helper. It returns the application record without indicating if the command succeeded.
+The website remains the source of truth. GET /api/smp-applications retrieves review records. The new authenticated POST /api/smp-applications/discord performs claim, private status, and conditional staff review operations. It never runs a whitelist command. The bot never falls back to the old PUT endpoint. Keep SMP_ENABLE_JAVA_ACCEPTANCE=false; the legacy flag is rejected.
 
-**Acceptance is deliberately paused by default.** Verify that the website is configured for the correct new network whitelist target and that staff verify the applicant's identity. For a legacy, bridge-disabled installation only, the old opt-in flag can enable Java acceptance. Verified-link installations reject this flag; it is not a verified onboarding mechanism. Both new and discoverable existing pending cards get updated. A Java acceptance records the decision, not proof of access; confirm whitelist/access separately. Denials continue to work.
-
-Bedrock acceptance from the bot is blocked because the old website helper can't safely distinguish Floodgate identities. A Bedrock gamertag could be mistaken for a Java username. Do not simply remove this check or call the legacy website acceptance path with a Bedrock gamertag. Before enabling Bedrock acceptance, update the site's API and whitelist integration for the current network, and use a verified Floodgate identity rather than reconstructing one from a form entry. Until then, coordinate manually with staff; the bot does not execute whitelist commands itself.
-
-The bot no longer promises automatic whitelisting. The application form contains a self-reported Discord username, not a verified Discord user ID. When enabled, a DM is a neutral notification to an exact matching non-bot member only; it never includes a review outcome, denial reason, age, or private access credentials. It is best-effort and not proof of the applicant's identity.
+Java and Bedrock review decisions are supported. Staff manually verify identity and manage access on the correct backend. Optional status DMs target only the claimed Discord ID, never a self-reported username. They omit application answers, denial reasons and credentials.
 
 ## Reliability and deployment
 
 - One poll at a time, default 20 seconds between completed polls. HTTPS only, credential-safe redirects, a bounded API timeout, and response validation.
-- The website remains authoritative. The bot rechecks status before mutating and serializes same-application decisions in this process. The old website API has no atomic conditional update, so simultaneous website/bot reviewers can still race. Run one bot instance and avoid reviewing the same application through two interfaces at once. A timed-out write is not automatically retried.
+- The website remains authoritative. The bot rechecks status before mutating and serializes same-application decisions in this process. The website review endpoint uses an atomic pending-state comparison; current website staff UI also submits the expected prior status. Run one bot instance. A timed-out write is not automatically retried.
 - Review-card IDs and statuses are saved atomically, with legacy state migration. Pending cards are reconciled on restart and after website decisions. The 100 most recent review messages are used to recover interrupted posts and legacy IDs; older undiscoverable legacy cards are not reposted, and manually deleted cards are not automatically rebuilt. Only known cards are redacted when their website record is deleted.
 - Review data is private; the bot stores only application IDs, message IDs and status, not applicant answers. Staff remain responsible for configuring role permissions, removing obsolete old cards, and the data retention policy.
 - Status is a direct Minecraft Java server-list ping of the configured Velocity proxy, with a 4.5s timeout and 15s shared cache. It measures reachability from the bot host, not every backend or the separate Bedrock transport. With the optional bridge, guilds and Foreman show live data; otherwise they fall back to guides. Seven Crowns remains on hold.
@@ -138,8 +136,19 @@ After deploying, check:
 
 ## Verification-only server (2.3.0)
 
-An optional separately authenticated Paper server lets new applicants link their accounts without entering survival. See [verification setup](bridge/VERIFICATION.md). Linking is not staff approval or a whitelist grant. Keep legacy Java acceptance paused.
+An optional separately authenticated Paper server lets new applicants link their accounts without entering survival. See [verification setup](bridge/VERIFICATION.md). Linking is not staff approval or a whitelist grant. Keep legacy whitelist grants disabled.
 
 ## Verification lobby menu (2.4.0)
 
 EloadoaBridge 0.3.0 adds /verify and /verification on the verification-only Paper server. See [menu setup and testing](bridge/VERIFICATION.md#verification-lobby-menu). The bot 2.4.0 provides a signed UUID-only link status endpoint. Website submission/review status remains unsynchronized until verified application binding is deployed. The menu never grants whitelist access.
+
+## Website application sync (2.5.0)
+
+Deploy the matching website changes before updating the bot. Existing `SMP_SITE_BASE_URL` and `SMP_BOT_API_KEY` are reused; no inbound port or verification lobby is needed. Keep `SMP_ENABLE_JAVA_ACCEPTANCE=false`. The bot never calls the old acceptance PUT endpoint.
+
+1. Applicant completes the website form, saves the one-time 7-day receipt and runs `/claimapplication code:<receipt>` in the official Discord. Use `/application` for private status. Old applications and expired receipts require manual staff support; do not guess identities from usernames.
+2. Staff review cards in the private Discord review channel or website reviewer portal. Java and Bedrock acceptance records the decision only. Staff separately check Minecraft identity and configure the whitelist.
+3. The website remains authoritative. Polling reconciles cards; optional `SMP_NOTIFY_APPLICANTS=true` sends best-effort status DMs on recorded pending-to-final transitions for claimed accounts only. No historical DM batch and no privileged Members intent.
+4. Keep the current SMP bridge for live status, Foreman, guilds and optional links. Disable `SMP_VERIFY_BRIDGE_ENABLED` if not using a separate verification server.
+
+Test with a fresh application, a second Discord account, a reused/expired code, both review interfaces, and a non-whitelisted player. A recorded acceptance must not grant access.
