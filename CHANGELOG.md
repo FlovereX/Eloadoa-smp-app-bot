@@ -1,3 +1,8 @@
+## 2.11.0
+- Add private, expiring last-confirmed SMP whitelist cache, including manually whitelisted players, for maintenance waiting only.
+- EloadoaBridge 0.6.0 sends UUID-only signed snapshots from SMP and relays a correlated eligibility query from the verification backend using its existing distinct source IP and secret. Signed single-result response; no access mutation.
+- Requires Velocity Core 0.1.5 for fresh arrivals; existing verification, application reviews, status, and displaced-player waiting remain compatible.
+
 ## 2.10.0
 - Add signed, read-only SMP maintenance state to the existing status board, /status, and bot presence.
 - Announce scheduled shutdown, maintenance, and reopening in the configured announcements channel; persist transitions to avoid duplicate notices.

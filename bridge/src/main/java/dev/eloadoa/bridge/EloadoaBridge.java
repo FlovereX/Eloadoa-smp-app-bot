@@ -34,6 +34,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
     private volatile String deliveredMaintenance;
     private VerificationMenu menu;
     private AccessWorker access;
+    private WaitRelay waitRelay;
     private boolean autoOpenVerificationMenu;
     private final AtomicBoolean sending=new AtomicBoolean();
     private final Map<UUID,Long> linkCooldown=new HashMap<>();
@@ -62,6 +63,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 Bukkit.getPluginManager().registerEvents(this,this);
                 autoOpenVerificationMenu=getConfig().getBoolean("verification-menu-open-on-join",true);
                 menu=new VerificationMenu(this,workers,this::lookupVerification);
+                if(getConfig().getBoolean("maintenance-wait-enabled",true))waitRelay=new WaitRelay(this,workers,this::lookupWait);
                 getLogger().info("Verification-only bridge enabled. No snapshots or whitelist access.");
             }else{
                 task=Bukkit.getScheduler().runTaskTimer(this,()->capture(interval),40L,40L);
@@ -115,6 +117,18 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         catch(Exception|LinkageError e){warn("maintenance","Core maintenance status unavailable.");}
         return "null";
     }
+    private String waitAdmissions(){
+        if(!getConfig().getBoolean("maintenance-wait-enabled",true)||!Bukkit.hasWhitelist())return "null";
+        try{
+            var list=Bukkit.getWhitelistedPlayers();
+            if(list.size()>2000){warn("wait","Whitelist too large for maintenance waiting cache; reporting unknown.");return "null";}
+            var ids=new TreeSet<String>();
+            for(var player:list)if(!player.isBanned())ids.add(player.getUniqueId().toString());
+            StringJoiner out=new StringJoiner(",","[","]");
+            for(String id:ids)out.add(BridgeProtocol.json(id));
+            return out.toString();
+        }catch(RuntimeException|LinkageError error){warn("wait","Whitelist snapshot unavailable; reporting unknown.");return "null";}
+    }
     private void capture(int interval){
         if(!active||sending.get())return;
         long now=System.currentTimeMillis(),mono=System.nanoTime()/1_000_000L;
@@ -126,6 +140,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         lastAttempt=mono;lastAttemptMaintenance=maintenance;
         int players=Bukkit.getOnlinePlayers().size();
         String foreman=foreman();
+        String admissions=waitAdmissions();
         Plugin guilds=guildsEnabled?Bukkit.getPluginManager().getPlugin("EloadoaGuilds"):null;
         Path file=guilds!=null&&guilds.isEnabled()?guilds.getDataFolder().toPath().resolve("guilds.properties"):null;
         try{
@@ -133,7 +148,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 try{
                     String data="null";
                     if(file!=null)try{data=BridgeProtocol.guilds(file);}catch(Exception e){warn("guilds","Guild data unavailable; check schema and plugin storage.");}
-                    if(!request("/bridge/v1/snapshot",BridgeProtocol.snapshot(now,players,foreman,data,maintenance)).equals("{\"kind\":\"ok\"}"))
+                    if(!request("/bridge/v1/snapshot",BridgeProtocol.snapshot(now,players,foreman,data,maintenance,admissions)).equals("{\"kind\":\"ok\"}"))
                         warn("snapshot","Snapshot rejected by Discord bridge.");
                     else deliveredMaintenance=maintenance;
                 }catch(Exception e){warn("network","Cannot deliver snapshot; check bot endpoint, private firewall, clock and shared secret.");}
@@ -153,6 +168,12 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         try{response=future.get(9,TimeUnit.SECONDS);}
         finally{if(!future.isDone())future.cancel(true);}
         if(response.statusCode()!=200||response.body().length()>128)throw new java.io.IOException("Invalid reply");
+        if(route.equals("/bridge/v1/wait-eligibility")){
+            String expected=BridgeProtocol.signMethod(secret,"RESPONSE",route,time,nonce,response.body().getBytes(StandardCharsets.UTF_8));
+            String signature=response.headers().firstValue("X-Eloadoa-Response-Signature").orElse("");
+            if(!signature.matches("[0-9a-f]{64}")||!java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),signature.getBytes(StandardCharsets.US_ASCII)))
+                throw new java.io.IOException("Wait response signature invalid");
+        }
         return response.body();
     }
     static final class ShortReply implements HttpResponse.BodySubscriber<String> {
@@ -173,6 +194,13 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         }
         public void onError(Throwable error){result.completeExceptionally(error);}
         public void onComplete(){result.complete(bytes.toString(StandardCharsets.UTF_8));}
+    }
+    private byte lookupWait(UUID id){
+        try{return switch(request("/bridge/v1/wait-eligibility",VerificationProtocol.lookup(id))){
+            case "{\"kind\":\"eligible\"}" -> WaitWire.ELIGIBLE;
+            case "{\"kind\":\"not_listed\"}" -> WaitWire.NOT_LISTED;
+            default -> WaitWire.UNKNOWN;
+        };}catch(Exception e){return WaitWire.UNKNOWN;}
     }
     private VerificationProtocol.Status lookupVerification(UUID id){
         try{return VerificationProtocol.decode(request("/bridge/v1/verify-status",VerificationProtocol.lookup(id)));}
@@ -207,5 +235,5 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         });}catch(RejectedExecutionException e){pending.remove(id);player.sendMessage("Link service busy. Try again later.");}
         return true;
     }
-    @Override public void onDisable(){active=false;if(access!=null)access.close();if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
+    @Override public void onDisable(){active=false;if(waitRelay!=null)waitRelay.close();if(access!=null)access.close();if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
 }

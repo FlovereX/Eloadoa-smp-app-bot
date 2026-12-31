@@ -17,3 +17,7 @@ verification-menu-open-on-join: true
 # SMP only. Separate signing key; leave disabled until explicitly configured.
 access-enabled: false
 access-secret: ""
+
+# SMP: include only whitelisted, not profile-banned UUIDs in signed private snapshots.
+# Verification: permit a signed lookup of the current player's last-known membership.
+maintenance-wait-enabled: true

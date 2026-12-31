@@ -43,6 +43,15 @@ public final class BridgeTests {
         }
         check(BridgeProtocol.snapshot(1,3,"null","null").contains("\"maintenance\":null"));
         check(BridgeProtocol.snapshot(1,3,"null","null","{\"mode\":\"locked\",\"deadline\":0}").contains("\"maintenance\":{\"mode\":\"locked\",\"deadline\":0}"));
+        for(byte kind=WaitWire.REQUEST;kind<=WaitWire.UNKNOWN;kind++){
+            var packet=WaitWire.decode(WaitWire.encode(kind,id));
+            check(packet.kind()==kind&&packet.nonce().equals(id));
+        }
+        reject(()->WaitWire.decode(new byte[17]));reject(()->WaitWire.decode(new byte[19]));
+        byte[] invalid=WaitWire.encode(WaitWire.ELIGIBLE,id);invalid[0]=2;
+        reject(()->WaitWire.decode(invalid));reject(()->WaitWire.encode((byte)5,id));
+        check(BridgeProtocol.snapshot(1,3,"null","null","null","[]").contains("\"waitAdmissions\":[]"));
+        check(BridgeProtocol.snapshot(1,3,"null","null").contains("\"waitAdmissions\":null"));
         System.out.println("Bridge protocol and verification menu protocol tests passed.");
     }
 }

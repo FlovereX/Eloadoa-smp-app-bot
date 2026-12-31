@@ -10,6 +10,7 @@ import { loadState, saveState } from "./state.js";
 import { createStatusService } from "./minecraft.js";
 import { createPresenceUpdater } from "./presence.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
+import { createWaitAdmissions } from "./wait-admissions.js";
 import { createMaintenanceMonitor } from "./maintenance.js";
 import { createMilestonePublisher } from "./milestones.js";
 import { foremanLive, guildLive } from "./live-ui.js";
@@ -36,6 +37,7 @@ const client = new Client({
 });
 let guild, pollTimer, statusTimer, milestoneTimer, maintenanceTimer, bridgeServer, links, stopping = false;
 const snapshots = createSnapshots();
+const waitAdmissions = config.bridgeEnabled && config.verificationEnabled && config.bridgeAllowedIp ? createWaitAdmissions({file:config.waitAdmissionsFile}) : undefined;
 if(config.bridgeEnabled){
   try{links=createLinks(config.linkFile);}
   catch{console.error("Minecraft bridge disabled: link state could not be loaded. Restore the backup.");}
@@ -292,7 +294,7 @@ client.once(Events.ClientReady, async () => {
       if (!stopping) pollTimer = setTimeout(loop, config.pollMs);
     }
     if (config.bridgeEnabled&&links) {
-      bridgeServer=startBridge({config,snapshots,links,access});
+      bridgeServer=startBridge({config,snapshots,links,access,waitAdmissions});
       async function maintenanceLoop(){
         if(await maintenanceMonitor.update())await Promise.all([updatePresence(), updateStatusBoard()]);
         if(!stopping)maintenanceTimer=setTimeout(maintenanceLoop,3000);

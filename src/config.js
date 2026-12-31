@@ -85,6 +85,7 @@ export function loadConfig(env = process.env) {
     applicationAccessFile: env.SMP_APPLICATION_ACCESS_FILE || fileURLToPath(new URL("../data/application-access.json", import.meta.url)),
     accessAuditFile: env.SMP_ACCESS_AUDIT_FILE || fileURLToPath(new URL("../data/access-audit.jsonl", import.meta.url)),
     linkFile: env.SMP_LINK_STATE_FILE || fileURLToPath(new URL("../data/account-links.json", import.meta.url)),
+    waitAdmissionsFile: env.SMP_WAIT_ADMISSIONS_FILE || fileURLToPath(new URL("../data/wait-admissions.json", import.meta.url)),
     maintenanceFile: env.SMP_MAINTENANCE_STATE_FILE || fileURLToPath(new URL("../data/maintenance.json", import.meta.url)),
     eventsFile: env.SMP_EVENTS_STATE_FILE || fileURLToPath(new URL("../data/milestones.json", import.meta.url)),
     // Legacy grants are intentionally unsupported. Review decisions do not grant access.
