@@ -18,6 +18,8 @@ final class FeedProtocol {
         }
         return true;
     }
+    /** Emoji such as families are several emoji held together by an invisible character that the feed refuses. */
+    static String unjoined(String value){return value.replace("\u200d","");}
     static String event(String kind,String player,String value){
         if(!KINDS.contains(kind)||!safe(player,33)||!safe(value,kind.equals("chat")?240:400))throw new IllegalArgumentException("Invalid feed event");
         return "{\"id\":\""+UUID.randomUUID().toString().replace("-","")+"\",\"kind\":"+BridgeProtocol.json(kind)+",\"player\":"+BridgeProtocol.json(player)+",\"text\":"+BridgeProtocol.json(value)+"}";

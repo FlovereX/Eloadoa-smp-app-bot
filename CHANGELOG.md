@@ -1,3 +1,12 @@
+## Unreleased
+- Minecraft chat lines sent close together now share one Discord message, about one a second. The bot takes up to 300 lines a minute instead of 60, in order. Bug reports and alerts have their own allowance, so busy chat cannot block them. Refused lines are counted in the log once a minute.
+- During busy chat, a line counts as accepted before Discord confirms it. A single line in quiet chat is still confirmed first.
+- Text from players, applicants and staff can no longer appear as a link that hides its address.
+- Discord messages with line breaks or joined emoji (such as families) now reach the game as one plain line.
+- Messages that cannot be relayed get a reaction: 🔗 not linked, ⏳ too fast, ⚠️ not allowed or longer than 240 characters. Needs the optional Add Reactions permission.
+- Security updates for `undici` and `ws`.
+- EloadoaBridge: chat has its own allowance of 240 lines a minute, and one player may send two mirrored lines a second. Works with older bots, and the new bot works with bridge 0.8.x; **update both** for the full chat capacity. No configuration changes.
+
 ## 2.14.1
 - EloadoaBridge 0.8.1 improves Discord-to-Minecraft latency: one-second polling and signed FIFO batches of up to four messages.
 - Fresh Discord membership/channel permissions are checked concurrently with a single channel fetch per batch; online accounts skip offline LuckPerms lookups and offline checks run concurrently.

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { atomicJson } from "./bridge.js";
-import { EmbedBuilder, escapeMarkdown } from "discord.js";
+import { EmbedBuilder } from "discord.js";
+import { escapeText } from "./text.js";
 import { GOLD, NO_MENTIONS, clip } from "./ui.js";
 
 const milestones=[5,10,15,20,25,30,40,50];
@@ -26,8 +27,8 @@ export function compareMilestones(prior,snapshot){
       const last=before.get(g.id);
       if(prior&&prior.guildsInitialized&&last!==undefined&&g.level>last){
         const reached=milestones.filter(n=>last<n&&g.level>=n);
-        if(reached.length)guildEvents.push("**"+escapeMarkdown(g.name)+"** reached guild level "+reached.at(-1)+(reached.at(-1)===50?" — prestige!":"!"));
-      }else if(prior?.guildsInitialized&&last===undefined)guildEvents.push("New guild established: **"+escapeMarkdown(g.name)+"**.");
+        if(reached.length)guildEvents.push("**"+escapeText(g.name)+"** reached guild level "+reached.at(-1)+(reached.at(-1)===50?" — prestige!":"!"));
+      }else if(prior?.guildsInitialized&&last===undefined)guildEvents.push("New guild established: **"+escapeText(g.name)+"**.");
       before.set(g.id,Math.max(last||1,g.level));
     }
     next.guilds=[...before].filter(([id])=>snapshot.guilds.some(g=>g.id===id));

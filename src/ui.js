@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
+import { escapeText } from "./text.js";
 import { whitelistCommand } from "./access-ui.js";
 import { acceptanceProblem } from "./review.js";
 import { networkStatusPayload } from "./network-status.js";
@@ -13,7 +14,7 @@ export function clip(value, length = 1024) {
   return shortened + "…";
 }
 function field(name, value, inline = false, size = 850) { return { name, value: clip(value, size), inline }; }
-function applicantField(name, value, inline = false, size = 850) { return field(name, escapeMarkdown(clip(value, size)), inline, size); }
+function applicantField(name, value, inline = false, size = 850) { return field(name, escapeText(clip(value, size)), inline, size); }
 export function cooldownText(value) {
   const time=typeof value==="string"?Date.parse(value):NaN;
   return Number.isFinite(time)?`<t:${Math.floor(time/1000)}:F> (<t:${Math.floor(time/1000)}:R>)`:null;
@@ -155,7 +156,7 @@ export function queuePayload(applications) {
   const counts = ["pending", "accepted", "denied"].map(status => applications.filter(a => a.status === status).length);
   const embed = new EmbedBuilder().setTitle("Application queue").setColor(GOLD)
     .addFields(field("Pending", counts[0], true), field("Accepted", counts[1], true), field("Denied", counts[2], true));
-  if (pending.length) embed.setDescription(pending.slice(0, 10).map(a => "• " + escapeMarkdown(clip(a.minecraftUsername, 40)) + " · " + (a.edition === "bedrock" ? "Bedrock" : "Java/other")).join("\n") + (pending.length > 10 ? "\n… and " + (pending.length - 10) + " more." : ""));
+  if (pending.length) embed.setDescription(pending.slice(0, 10).map(a => "• " + escapeText(clip(a.minecraftUsername, 40)) + " · " + (a.edition === "bedrock" ? "Bedrock" : "Java/other")).join("\n") + (pending.length > 10 ? "\n… and " + (pending.length - 10) + " more." : ""));
   else embed.setDescription("No pending applications.");
   return { embeds: [embed], allowedMentions: NO_MENTIONS };
 }
@@ -165,12 +166,12 @@ export function ownApplicationsPayload(applications) {
     .setDescription(applications.length ? "Review status only. Acceptance does not grant Minecraft access. Use /applicationreply if staff request information." : "No claimed applications. After completing the website form, use /claimapplication with your private code. For older or expired applications, contact staff privately.");
   for (const a of applications.slice(0,5)) {
     const status=a.status==="accepted"?"Accepted":a.status==="denied"?"Denied":a.informationRequest&&!a.informationResponse?"Information requested":"Pending";
-    const details=[escapeMarkdown(clip(a.minecraftUsername,64))+" · "+(a.edition==="bedrock"?"Bedrock":"Java/other"),"Reference: "+a.id];
+    const details=[escapeText(clip(a.minecraftUsername,64))+" · "+(a.edition==="bedrock"?"Bedrock":"Java/other"),"Reference: "+a.id];
     if(a.status==="denied"){
-      if(a.denyReason)details.push("Reason: "+escapeMarkdown(clip(a.denyReason,500)));
+      if(a.denyReason)details.push("Reason: "+escapeText(clip(a.denyReason,500)));
       if(cooldownText(a.reapplyAfter))details.push("Reapply after: "+cooldownText(a.reapplyAfter));
     }else if(a.status==="pending"&&a.informationRequest){
-      details.push("Staff question: "+escapeMarkdown(clip(a.informationRequest,500)));
+      details.push("Staff question: "+escapeText(clip(a.informationRequest,500)));
       if(a.informationResponse)details.push("Response submitted. Awaiting staff review.");
     }
     embed.addFields(field(status,details.join("\n"),false,1024));
