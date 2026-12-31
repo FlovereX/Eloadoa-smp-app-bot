@@ -21,3 +21,15 @@ access-secret: ""
 # SMP: include only whitelisted, not profile-banned UUIDs in signed private snapshots.
 # Verification: permit a signed lookup of the current player's last-known membership.
 maintenance-wait-enabled: true
+
+# SMP only. Opt in per feed. Never install on the verification lobby for feeds.
+feeds:
+  enabled: false
+  worlds: [world, world_nether, world_the_end]
+  chat: false
+  death: false
+  achievement: false
+  bug: false
+  auction: false
+  alert: false
+  lifecycle: false

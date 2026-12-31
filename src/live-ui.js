@@ -27,3 +27,12 @@ export function guildLive(snapshot){
     .setFooter({text:list.length+" guilds · Sorted by XP"}).setTimestamp(new Date(snapshot.generatedAt));
   return {embeds:[embed],allowedMentions:NO_MENTIONS};
 }
+
+export const PROJECT_MARKER="Eloadoa Foreman · Live board";
+export function projectBoardPayload(config,snapshot){
+  const result=foremanLive(snapshot)??{embeds:[new EmbedBuilder().setTitle("Community Foreman · Live Progress").setDescription("Waiting for fresh SMP project data.").setColor(0xe0ad42)],allowedMentions:NO_MENTIONS};
+  result.embeds[0].setFooter({text:PROJECT_MARKER});return result;
+}
+export function isProjectBoard(message,botId){
+  return message?.author?.id===botId&&message.embeds?.[0]?.footer?.text===PROJECT_MARKER;
+}

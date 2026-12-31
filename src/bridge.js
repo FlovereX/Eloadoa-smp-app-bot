@@ -132,7 +132,7 @@ export function createLinks(file, now=Date.now, random=()=>crypto.randomBytes(6)
     }
   };
 }
-export function startBridge({config,snapshots,links,access,waitAdmissions,log=console}){
+export function startBridge({config,snapshots,links,access,waitAdmissions,community,log=console}){
   const authenticate=createAuthenticator(config.bridgeSecret);
   const verifyAuthenticate=config.verificationEnabled?createAuthenticator(config.verificationSecret):null;
   const accessAuthenticate=config.accessEnabled&&access?createAuthenticator(config.accessSecret):null;
@@ -144,8 +144,10 @@ export function startBridge({config,snapshots,links,access,waitAdmissions,log=co
     try{
       const remote=String(req.socket.remoteAddress||"").replace(/^::ffff:/,"");
       if(!privateIpv4(remote))return respond(403,{error:"forbidden"});
-      if(req.method!=="POST"||!["/bridge/v1/snapshot","/bridge/v1/link","/bridge/v1/verify-link","/bridge/v1/verify-status","/bridge/v1/wait-eligibility","/bridge/v1/access"].includes(req.url))return respond(404,{error:"not found"});
+      if(req.method!=="POST"||!["/bridge/v1/snapshot","/bridge/v1/link","/bridge/v1/verify-link","/bridge/v1/verify-status","/bridge/v1/wait-eligibility","/bridge/v1/access","/bridge/v1/event","/bridge/v1/chat-poll"].includes(req.url))return respond(404,{error:"not found"});
       const isAccess=req.url==="/bridge/v1/access";
+      const feedEvent=req.url==="/bridge/v1/event",chatPoll=req.url==="/bridge/v1/chat-poll";
+      if((feedEvent||chatPoll)&&(!community||!config.bridgeAllowedIp))return respond(404,{error:"not found"});
       if(isAccess&&(!accessAuthenticate||!config.bridgeAllowedIp))return respond(404,{error:"not found"});
       const waitLookup=req.url==="/bridge/v1/wait-eligibility";
       if(waitLookup&&(!waitAdmissions||!config.bridgeAllowedIp))return respond(404,{error:"not found"});
@@ -159,9 +161,14 @@ export function startBridge({config,snapshots,links,access,waitAdmissions,log=co
       const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY){req.destroy();return;}chunks.push(chunk);}
       const body=Buffer.concat(chunks);
       if(!(isAccess?accessAuthenticate:verification?verifyAuthenticate:authenticate)(req.method,req.url,req.headers,body))return respond(401,{error:"unauthorized"});
-      responseSecret=isAccess?config.accessSecret:waitLookup?config.verificationSecret:null;
+      responseSecret=isAccess?config.accessSecret:waitLookup?config.verificationSecret:(chatPoll||feedEvent)?config.bridgeSecret:null;
       const data=JSON.parse(body.toString("utf8"));
       if(isAccess)return respond(200,access.receive(data));
+      if(feedEvent)return respond(200,await community.receive(data));
+      if(chatPoll){
+        if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length!==0)return respond(400,{error:"invalid request"});
+        return respond(200,community.pollChat());
+      }
       if(req.url.endsWith("/snapshot")){
         const accepted=snapshots.accept(data);
         // Never include the membership list in the shared live/status snapshot.

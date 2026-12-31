@@ -12,8 +12,9 @@ import { createPresenceUpdater } from "./presence.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
 import { createWaitAdmissions } from "./wait-admissions.js";
 import { createMaintenanceMonitor,createLegacyMaintenanceCleanup } from "./maintenance.js";
+import { createCommunity } from "./community.js";
 import { createMilestonePublisher } from "./milestones.js";
-import { foremanLive, guildLive } from "./live-ui.js";
+import { foremanLive, guildLive, projectBoardPayload,isProjectBoard } from "./live-ui.js";
 import { createStatusBoard, loadBoardState, saveBoardState } from "./status-board.js";
 import { createReviewService, hasReviewPermission, privateReviewChannel, applicationMessageId, parseReviewAction } from "./review.js";
 import { createPoller } from "./poller.js";
@@ -32,7 +33,7 @@ const api = createSiteApi(config);
 const review = createReviewService(api, config);
 const status = createStatusService(config);
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds],
+  intents: [GatewayIntentBits.Guilds,...(config.mirrorDiscordChat?[GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent]:[])],
   allowedMentions: NO_MENTIONS,
 });
 let guild, pollTimer, statusTimer, milestoneTimer, maintenanceTimer, bridgeServer, links, stopping = false;
@@ -85,7 +86,18 @@ async function getAnnouncementChannel(){
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks","ReadMessageHistory"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
   return channel;
 }
-const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:getAnnouncementChannel});
+async function getFeedChannel(kind){
+  const id=config.feedChannels[kind];if(!id)throw Error("Feed disabled");
+  const channel=await client.channels.fetch(id,{force:true});
+  if(!channel||channel.id!==id||channel.guild?.id!==config.guildId||!channel.isTextBased()||channel.isThread())throw Error("Invalid feed channel");
+  const perms=channel.permissionsFor(guild.members.me||await guild.members.fetchMe());
+  for(const flag of ["ViewChannel","SendMessages","EmbedLinks","ReadMessageHistory"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw Error("Missing feed permission");
+  return channel;
+}
+const community=createCommunity({config,getChannel:getFeedChannel,botId:()=>client.user.id,links});
+const updateProjectBoard=createStatusBoard({config:{...config,statusChannelId:config.feedChannels.project},getChannel:()=>getFeedChannel("project"),status:()=>snapshots.get(),botId:()=>client.user.id,
+  load:()=>loadBoardState(config.projectStateFile),save:next=>saveBoardState(config.projectStateFile,next),buildPayload:projectBoardPayload,matches:isProjectBoard});
+const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:config.announcementChannelId?getAnnouncementChannel:undefined,getProjectChannel:config.feedChannels.project?()=>getFeedChannel("project"):undefined});
 const maintenanceMonitor = createMaintenanceMonitor({file:config.maintenanceFile,snapshots,getChannel:config.announcementChannelId?getAnnouncementChannel:undefined,channelId:config.announcementChannelId,botId:()=>client.user.id});
 const cleanupMaintenance=createLegacyMaintenanceCleanup({getChannel:getAnnouncementChannel,channelId:config.announcementChannelId,botId:()=>client.user.id});
 const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant, syncRoles: apps => approvedRoleSync(guild,apps), accessView });
@@ -135,6 +147,10 @@ async function onInteraction(interaction) {
   const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
   if (interaction.isChatInputCommand()) {
     const name = interaction.commandName;
+    if(name==="mcchat"){
+      const result=await community.enqueueChat({userId:interaction.user.id,guildId:interaction.guildId,channelId:interaction.channelId,text:interaction.options.getString("message",true).trim(),isBot:interaction.user.bot});
+      return reply({queued:"Queued for the SMP. Your linked account must be online, whitelisted and permitted to chat. Delivery is not yet confirmed.",link:"Link your Minecraft account with /link first.",invalid:"Use this command in the configured server-chat channel with a valid message.",busy:"Chat relay is busy or rate-limited; try again shortly."}[result]);
+    }
     if(name==="maintenancecleanup"){
       if(!config.announcementChannelId||interaction.channelId!==config.announcementChannelId||!interaction.memberPermissions?.has(PermissionsBitField.Flags.Administrator))
         return reply("Use this command as a Discord administrator in the configured announcements channel.");
@@ -230,6 +246,11 @@ async function onInteraction(interaction) {
     }
     return interaction.reply({ ...publicCommand(name, config), flags: MessageFlags.Ephemeral });
   }
+  if(interaction.isButton()&&interaction.customId.startsWith("bug_")){
+    await interaction.deferReply({flags:MessageFlags.Ephemeral});
+    const result=await community.bugAction(interaction);
+    return interaction.editReply({content:{acknowledged:"Bug acknowledged.",resolved:"Bug marked resolved.",unchanged:"No status change needed.",forbidden:"Restricted to authorized staff in the private bug channel.",invalid:"Invalid bug card.",busy:"Another update is being processed.",uncertain:"Update was not confirmed; refresh the card."}[result],allowedMentions:NO_MENTIONS});
+  }
   if (interaction.isButton()) {
     const requestId=parsePrivacyAction(interaction.customId);
     if(requestId){
@@ -292,6 +313,10 @@ client.on(Events.InteractionCreate, interaction => {
     } catch {}
   });
 });
+if(config.mirrorDiscordChat)client.on(Events.MessageCreate,message=>{
+  if(message.author.bot||message.webhookId||message.system||message.guildId!==config.guildId||message.channelId!==config.feedChannels.chat||message.attachments.size||!message.content)return;
+  void community.enqueueChat({userId:message.author.id,guildId:message.guildId,channelId:message.channelId,text:message.content.trim()}).catch(()=>{});
+});
 client.once(Events.ClientReady, async () => {
   try {
     guild = await client.guilds.fetch(config.guildId);
@@ -310,15 +335,15 @@ client.once(Events.ClientReady, async () => {
       if (!stopping) pollTimer = setTimeout(loop, config.pollMs);
     }
     if (config.bridgeEnabled&&links) {
-      bridgeServer=startBridge({config,snapshots,links,access,waitAdmissions});
+      bridgeServer=startBridge({config,snapshots,links,access,waitAdmissions,community});
       async function maintenanceLoop(){
         if(await maintenanceMonitor.update())await Promise.all([updatePresence(), updateStatusBoard()]);
         if(!stopping)maintenanceTimer=setTimeout(maintenanceLoop,3000);
       }
       void maintenanceLoop();
-      if(config.announcementChannelId){
+      if(config.announcementChannelId||config.feedChannels.project){
         async function milestoneLoop(){
-          await milestoneUpdate();
+          await Promise.all([milestoneUpdate(),updateProjectBoard()]);
           if(!stopping)milestoneTimer=setTimeout(milestoneLoop,15000);
         }
         void milestoneLoop();

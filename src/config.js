@@ -54,12 +54,22 @@ export function loadConfig(env = process.env) {
   if (statusChannelId && statusChannelId === env.SMP_BOT_CHANNEL_ID?.trim()) throw new Error("The status channel must be separate from the application review channel");
   const announcementChannelId = id("SMP_ANNOUNCEMENT_CHANNEL_ID", true);
   if (announcementChannelId && [statusChannelId, env.SMP_BOT_CHANNEL_ID?.trim()].includes(announcementChannelId)) throw new Error("The announcements channel must be separate from reviews and status");
+  const feedChannels=Object.freeze({
+    chat:id("SMP_CHAT_CHANNEL_ID",true),death:id("SMP_DEATH_CHANNEL_ID",true),achievement:id("SMP_ACHIEVEMENT_CHANNEL_ID",true),
+    project:id("SMP_PROJECT_CHANNEL_ID",true),auction:id("SMP_AUCTION_CHANNEL_ID",true),bug:id("SMP_BUG_REPORT_CHANNEL_ID",true),
+    alert:id("SMP_STAFF_ALERT_CHANNEL_ID",true),console:id("SMP_SERVER_CONSOLE_CHANNEL_ID",true)
+  });
+  const allChannels=[...Object.values(feedChannels),announcementChannelId,statusChannelId,env.SMP_BOT_CHANNEL_ID?.trim()].filter(Boolean);
+  if(new Set(allChannels).size!==allChannels.length)throw Error("Community feeds, review, status and announcement channels must be distinct");
+  const mirrorDiscordChat=bool("SMP_CHAT_DISCORD_MESSAGES",false);
+  if(mirrorDiscordChat&&!feedChannels.chat)throw Error("Discord chat mirroring requires a dedicated chat channel");
   const bridgeEnabled = bool("SMP_BRIDGE_ENABLED");
   const bridgeBind = env.SMP_BRIDGE_BIND?.trim() || "127.0.0.1";
   const bridgeAllowedIp = env.SMP_BRIDGE_ALLOWED_IP?.trim() || "";
   const bridgeSecret = env.SMP_BRIDGE_SECRET?.trim() || "";
   if (bridgeEnabled && (!privateIpv4(bridgeBind) && bridgeBind !== "0.0.0.0" || !/^[0-9a-f]{64}$/i.test(bridgeSecret) || bridgeAllowedIp && !privateIpv4(bridgeAllowedIp))) throw new Error("Bridge requires a private bind, 64 hexadecimal secret characters, and optional private allowed IP");
   if (bridgeEnabled && !bridgeBind.startsWith("127.") && !bridgeAllowedIp) throw new Error("Non-loopback bridge binding requires SMP_BRIDGE_ALLOWED_IP");
+  if(Object.values(feedChannels).some(Boolean)&&(!bridgeEnabled||!bridgeAllowedIp))throw Error("Community feeds require the enabled private SMP bridge and exact SMP source IP");
   const verificationEnabled = bool("SMP_VERIFY_BRIDGE_ENABLED");
   const verificationIp = env.SMP_VERIFY_BRIDGE_ALLOWED_IP?.trim() || "";
   const verificationSecret = env.SMP_VERIFY_BRIDGE_SECRET?.trim() || "";
@@ -80,7 +90,7 @@ export function loadConfig(env = process.env) {
     channelId: id("SMP_BOT_CHANNEL_ID"), staffRoleId: id("SMP_BOT_STAFF_ROLE_ID", true),
     apiKey: required("SMP_BOT_API_KEY"), site: site.origin, host, javaPort, bedrockPort, queryHost, queryPort: port("SMP_STATUS_QUERY_PORT", javaPort), pollMs, statusChannelId, statusIntervalMs, presenceEnabled,
     statusStateFile: env.SMP_STATUS_STATE_FILE || fileURLToPath(new URL("../data/status-message.json", import.meta.url)),
-    announcementChannelId, bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
+    announcementChannelId, feedChannels, mirrorDiscordChat, projectStateFile: env.SMP_PROJECT_STATE_FILE || fileURLToPath(new URL("../data/project-message.json", import.meta.url)), bridgeEnabled, bridgeBind, bridgeAllowedIp, bridgeSecret, bridgePort: port("SMP_BRIDGE_PORT", 9191), verificationEnabled, verificationIp, verificationSecret,
     accessEnabled, accessSecret, accessStaffRoleId, approvedRoleId,
     applicationAccessFile: env.SMP_APPLICATION_ACCESS_FILE || fileURLToPath(new URL("../data/application-access.json", import.meta.url)),
     accessAuditFile: env.SMP_ACCESS_AUDIT_FILE || fileURLToPath(new URL("../data/access-audit.jsonl", import.meta.url)),

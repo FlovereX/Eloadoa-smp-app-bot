@@ -52,6 +52,15 @@ public final class BridgeTests {
         reject(()->WaitWire.decode(invalid));reject(()->WaitWire.encode((byte)5,id));
         check(BridgeProtocol.snapshot(1,3,"null","null","null","[]").contains("\"waitAdmissions\":[]"));
         check(BridgeProtocol.snapshot(1,3,"null","null").contains("\"waitAdmissions\":null"));
+        check(FeedProtocol.safe("hello 🎮",240));
+        check(!FeedProtocol.safe("hello\nworld",240));check(!FeedProtocol.safe("§csecret",240));check(!FeedProtocol.safe("x".repeat(241),240));
+        check(FeedProtocol.event("bug","Player","Something broke").contains("\"kind\":\"bug\""));
+        reject(()->FeedProtocol.event("command","Server","op player"));
+        check(FeedProtocol.decode("{\"kind\":\"none\"}")==null);
+        var chat=FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\""+Base64.getEncoder().encodeToString("hello 🎮".getBytes(StandardCharsets.UTF_8))+"\"}");
+        check(chat.player().equals(id)&&chat.text().equals("hello 🎮"));
+        reject(()->FeedProtocol.decode("{\"kind\":\"command\",\"text\":\"op player\"}"));
+        reject(()->FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"Cg==\"}"));
         System.out.println("Bridge protocol and verification menu protocol tests passed.");
     }
 }

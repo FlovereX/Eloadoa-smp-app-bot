@@ -1,3 +1,10 @@
+## 2.13.0
+- EloadoaBridge 0.7.0 and bot add opt-in signed SMP event feeds, explicit two-way network chat, public vanilla death and non-recipe advancement summaries, and private beta bug reports with staff acknowledge/resolve buttons.
+- Add dedicated live Foreman progress board and route project milestones separately from guild updates.
+- Add trusted console-only auction, staff alert and lifecycle summary adapters, plus automatic startup and narrow bridge warning summaries. Automatic AuctionHouse and GrimAC event adapters require the installed plugin versions; no raw console relay.
+- Exact SMP source IP and HMAC, signed short responses, ephemeral bounded chat queue, no new port or secret; actual Minecraft whitelist, permissions and EssentialsX mute checks remain enforced.
+- Update the privacy policy and documentation; maintenance, application, access, verification and waiting workflows remain compatible.
+
 ## 2.12.0
 - Reconcile a single temporary maintenance notice in place across shutdown, cancellation, maintenance and reopening; remove it about two minutes after confirmed reopening or cancellation.
 - Persist the notice identity and delivery reservation across restarts, recover ambiguous sends, and avoid stale relative countdowns.

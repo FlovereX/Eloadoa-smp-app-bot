@@ -31,7 +31,7 @@ export function isStatusBoard(message, botId) {
   return message?.author?.id === botId && message?.embeds?.[0]?.footer?.text === STATUS_MARKER;
 }
 // One persisted message, with recovery if a crash happens after send/before save.
-export function createStatusBoard({ config, getChannel, status, botId, load, save, log = console }) {
+export function createStatusBoard({ config, getChannel, status, botId, load, save, log = console, buildPayload=statusBoardPayload, matches=isStatusBoard }) {
   let state, loaded = false, running = false, lastFailure = false, previousMessage;
   return async function update() {
     if (running || !config.statusChannelId) return;
@@ -46,20 +46,20 @@ export function createStatusBoard({ config, getChannel, status, botId, load, sav
           if (error.code === 10008) return null;
           throw error;
         });
-        if (message && !isStatusBoard(message, botId())) throw new Error("Saved status message is not owned by this bot");
+        if (message && !matches(message, botId())) throw new Error("Saved status message is not owned by this bot");
       }
       if (!message && previousMessage?.channelId === channel.id) {
         message = await channel.messages.fetch(previousMessage.id).catch(error => {
           if (error.code === 10008) return null;
           throw error;
         });
-        if (message && !isStatusBoard(message, botId())) throw new Error("Status message is not owned by this bot");
+        if (message && !matches(message, botId())) throw new Error("Status message is not owned by this bot");
       }
       if (!message) {
         const history = await channel.messages.fetch({limit: 100});
-        message = [...history.values()].find(m => isStatusBoard(m, botId()));
+        message = [...history.values()].find(m => matches(m, botId()));
       }
-      const payload = statusBoardPayload(config, await status());
+      const payload = buildPayload(config, await status());
       if (message) await message.edit(payload);
       else message = await channel.send(payload);
       previousMessage = {id:message.id, channelId:channel.id};

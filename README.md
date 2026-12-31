@@ -234,3 +234,56 @@ The existing data/maintenance.json file migrates from schema 1 automatically and
 ### Remove the old maintenance announcements
 
 A Discord administrator can use `/maintenancecleanup confirm:false` in the configured announcement channel to preview matches, then `/maintenancecleanup confirm:true` to remove them. This matches only the exact original bot-authored shutdown scheduled/canceled and maintenance started/ended messages, never the new marked live notice, other bot announcements, or human messages. It scans up to 500 recent messages and deletes at most 50 per invocation, with a time bound. If the command returns a continuation message ID, use the optional `before` parameter to scan further back. If any deletion fails, repeat the scan after checking permissions. Ordinary Discord message deletion is permanent; preview before confirming. No prior maintenance records are deleted automatically during migration.
+
+
+## Community feeds (bot 2.13.0, bridge 0.7.0)
+
+Update EloadoaBridge **on Eloadoa SMP Paper only**. Keep the old configuration and add the feeds block shown below. The verification backend can keep 0.6.0, and Velocity and EloadoaCore need no update. Existing private bot endpoint, signing keys and exact SMP allowed source IP are reused. Feed channel IDs in the bot .env are individually opt-in, distinct from review, status and announcements. The existing bot will start unchanged if no feed IDs are filled in.
+
+| Bot environment variable | Channel | Feature |
+| --- | --- | --- |
+| SMP_CHAT_CHANNEL_ID | server-chat | Explicit cross-platform chat |
+| SMP_PROJECT_CHANNEL_ID | community-project | Persistent live Foreman board and project milestones |
+| SMP_AUCTION_CHANNEL_ID | auctions | Trusted auction-summary adapter |
+| SMP_DEATH_CHANNEL_ID | server-deaths | Public death summaries |
+| SMP_ACHIEVEMENT_CHANNEL_ID | server-achievements | Announced vanilla advancements, no recipe spam |
+| SMP_BUG_REPORT_CHANNEL_ID | bug-reports | Private staff bug cards |
+| SMP_STAFF_ALERT_CHANNEL_ID | staff-alerts | Trusted staff-alert adapter |
+| SMP_SERVER_CONSOLE_CHANNEL_ID | server-console | Startup and narrow bridge diagnostics, no raw console |
+
+Grant the bot View Channel, Send Messages, Embed Links and Read Message History in each configured channel. **Bug reports, staff alerts and console must be staff-only**. Deny @everyone View Channel; allow only the configured staff role, this bot and administrators. The strict same-channel privacy guard rejects unexpected explicit view grants (including other bot roles or members). If needed, create a separate private bug review channel rather than reusing a public discussion channel. All other channels are intended for public community feeds. Announcing a death or advancement does not include coordinates, inventory or private messages.
+
+On SMP only, add to plugins/EloadoaBridge/config.yml (turn on only what you actually configured):
+```yaml
+feeds:
+  enabled: true
+  worlds: [world, world_nether, world_the_end]
+  chat: true
+  death: true
+  achievement: true
+  bug: true
+  auction: false
+  alert: false
+  lifecycle: true
+```
+Confirm these are your actual survival world names. Hub, verification and Seven Crowns are excluded. Paper feeds default off even after updating.
+
+- Minecraft players use /dchat <message> to explicitly send public cross-platform chat. Discord users use /mcchat message:... in server-chat. For this first release the sending Minecraft account must be online in the configured survival worlds, currently whitelisted, not profile banned, permitted to use eloadoabridge.chat, and unmuted in EssentialsX. If EssentialsX's mute API is unavailable, chat fails closed. This deliberately does not mirror ordinary Minecraft chat, private messages, guild chat or staff chat. Discord users also need an active verified account link. A Discord queue acknowledgment is not confirmation of game delivery. Chat is sent as a labeled system message, not signed player speech. The in-game relay respects visibility between players. No command execution is available from Discord.
+- Optional SMP_CHAT_DISCORD_MESSAGES=true enables ordinary Discord text relay only in server-chat; enable Message Content Intent in the Discord developer portal first. Bots, webhooks, system messages, attachments, empty messages and unlinked accounts are ignored. Label the channel clearly before enabling this. Slash /mcchat needs no privileged intent.
+- Minecraft /bug <description> sends a private card to the configured staff-only bug channel; authorized staff can acknowledge and resolve it. Existing /report stays separate. Players should not submit secrets or private data; delivery and staff acknowledgment are distinct.
+- Feed events are best-effort, rate-limited, bounded and not replayed after downtime. The chat queue expires after 30 seconds, and each message is consumed at most once. Minecraft does not report pending messages as delivered. No separate full text log is persisted by the bot.
+- The Foreman board reuses signed snapshots and stores its message ID separately in data/project-message.json. Project milestone messages go to the project channel; guild events remain in server-announcements. Existing main status board, maintenance notice and application commands stay intact.
+
+### Trusted server-side adapters
+
+Automatic auction/anti-cheat callbacks require confirming the exact installed AuctionHouse and GrimAC versions and their supported event APIs. There is no scraping of auction inventories or console logs. The following **console-only** adapter is available for staff and trusted plugins; it posts a narrow summary, never runs code from Discord:
+```
+bridgefeed auction Listed 16 diamonds for $400.
+bridgefeed alert New report #42; check /reportview in Minecraft.
+bridgefeed lifecycle Staff confirmed backup completed.
+```
+Enable the corresponding feeds.auction, feeds.alert or feeds.lifecycle and their bot channel ID. To connect the existing Eloadoa Skript /report after it saves a report, optionally add this line after the record is persisted (keep the existing report command and staff notifications):
+```vb
+execute console command "eloadoabridge:bridgefeed alert New player report #%{_id}%. Review in Minecraft."
+```
+Do not include unrestricted user text, IPs, credentials or raw logs. This adapter is not an automatic auction listing or GrimAC punishment integration. The lifecycle feed sends a startup event and a narrow predefined bridge warning summary; it cannot prove a crash or report every console error. Existing maintenance/status signals cover shutdown and reopening.

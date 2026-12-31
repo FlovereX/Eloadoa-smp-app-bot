@@ -35,6 +35,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
     private VerificationMenu menu;
     private AccessWorker access;
     private WaitRelay waitRelay;
+    private FeedRelay feeds;
     private boolean autoOpenVerificationMenu;
     private final AtomicBoolean sending=new AtomicBoolean();
     private final Map<UUID,Long> linkCooldown=new HashMap<>();
@@ -67,6 +68,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 getLogger().info("Verification-only bridge enabled. No snapshots or whitelist access.");
             }else{
                 task=Bukkit.getScheduler().runTaskTimer(this,()->capture(interval),40L,40L);
+                if(getConfig().getBoolean("feeds.enabled",false))feeds=new FeedRelay(this,this::request);
                 if(getConfig().getBoolean("access-enabled",false)){
                     String accessSecret=getConfig().getString("access-secret","");
                     if(!accessSecret.matches("[a-fA-F0-9]{64}")||accessSecret.equalsIgnoreCase(secret))throw new IllegalArgumentException("Separate access secret required");
@@ -93,7 +95,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
     private void warn(String key,String message){
         long now=System.currentTimeMillis();
         Long last=warnings.get(key);
-        if(last==null||now-last>60000){warnings.put(key,now);getLogger().warning(message);}
+        if(last==null||now-last>60000){warnings.put(key,now);getLogger().warning(message);if(feeds!=null)feeds.diagnostic(key);}
     }
     private String foreman(){
         if(!foremanEnabled)return "null";
@@ -163,12 +165,13 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
           .header("Content-Type","application/json").header("X-Eloadoa-Timestamp",time).header("X-Eloadoa-Nonce",nonce)
           .header("X-Eloadoa-Signature",BridgeProtocol.sign(secret,route,time,nonce,body)).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
         // Discard oversized replies; expected responses contain a single short status token.
-        var future=http.sendAsync(req,info -> new ShortReply());
+        int limit=route.equals("/bridge/v1/chat-poll")?2048:128;
+        var future=http.sendAsync(req,info -> new ShortReply(limit));
         HttpResponse<String> response;
         try{response=future.get(9,TimeUnit.SECONDS);}
         finally{if(!future.isDone())future.cancel(true);}
-        if(response.statusCode()!=200||response.body().length()>128)throw new java.io.IOException("Invalid reply");
-        if(route.equals("/bridge/v1/wait-eligibility")){
+        if(response.statusCode()!=200||response.body().length()>limit)throw new java.io.IOException("Invalid reply");
+        if(Set.of("/bridge/v1/wait-eligibility","/bridge/v1/chat-poll","/bridge/v1/event").contains(route)){
             String expected=BridgeProtocol.signMethod(secret,"RESPONSE",route,time,nonce,response.body().getBytes(StandardCharsets.UTF_8));
             String signature=response.headers().firstValue("X-Eloadoa-Response-Signature").orElse("");
             if(!signature.matches("[0-9a-f]{64}")||!java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),signature.getBytes(StandardCharsets.US_ASCII)))
@@ -207,6 +210,10 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         catch(Exception e){return VerificationProtocol.Status.UNAVAILABLE;}
     }
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
+        if(Set.of("dchat","bug","bridgefeed").contains(command.getName())){
+            if(!active||feeds==null){sender.sendMessage("SMP community feeds are disabled.");return true;}
+            return feeds.command(sender,command.getName(),args);
+        }
         if(!(sender instanceof Player player)){sender.sendMessage("This command requires an authenticated Minecraft player.");return true;}
         if(command.getName().equalsIgnoreCase("verify")){
             if(!active||menu==null){player.sendMessage("The verification menu is only available in the verification lobby.");return true;}
@@ -235,5 +242,5 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         });}catch(RejectedExecutionException e){pending.remove(id);player.sendMessage("Link service busy. Try again later.");}
         return true;
     }
-    @Override public void onDisable(){active=false;if(waitRelay!=null)waitRelay.close();if(access!=null)access.close();if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
+    @Override public void onDisable(){active=false;if(feeds!=null)feeds.close();if(waitRelay!=null)waitRelay.close();if(access!=null)access.close();if(menu!=null)menu.close();if(task!=null)task.cancel();if(workers!=null)workers.shutdownNow();pending.clear();linkCooldown.clear();}
 }
