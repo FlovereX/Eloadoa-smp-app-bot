@@ -41,6 +41,8 @@ public final class BridgeTests {
             check(in.readUTF().equals("eloadoa"));
             check(in.read()==-1);
         }
+        check(BridgeProtocol.snapshot(1,3,"null","null").contains("\"maintenance\":null"));
+        check(BridgeProtocol.snapshot(1,3,"null","null","{\"mode\":\"locked\",\"deadline\":0}").contains("\"maintenance\":{\"mode\":\"locked\",\"deadline\":0}"));
         System.out.println("Bridge protocol and verification menu protocol tests passed.");
     }
 }

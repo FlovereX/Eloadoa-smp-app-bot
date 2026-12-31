@@ -1,3 +1,4 @@
+import { maintenanceLabel } from "./maintenance.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 
 // Keep the persisted board marker exactly stable across upgrades. Slash-command
@@ -23,11 +24,12 @@ export function networkStatusPayload(config, status, { board = false } = {}) {
   const checked = configured && Number.isSafeInteger(status?.checkedAt) && status.checkedAt > 0
     ? "<t:" + Math.floor(status.checkedAt / 1000) + ":R>" : "Unavailable";
   const backend = status?.backend;
+  const maintenance = maintenanceLabel(backend ? backend.maintenance : status?.lastMaintenance, Boolean(backend));
   const backendCount = knownCount(backend?.players)
     ? "Live data received · " + backend.players + (backend.players === 1 ? " player" : " players") + " (includes hub)" : "Backend not independently verified";
   const embed = new EmbedBuilder()
     .setTitle(board ? "ELOADOA NETWORK  /  SERVER STATUS" : "Eloadoa Network status")
-    .setColor(!configured ? GOLD : reachable ? GREEN : RED)
+    .setColor(!configured ? GOLD : reachable ? (maintenance?GOLD:GREEN) : RED)
     .setDescription("**" + label + "**\n" + (!configured ? "The network status query is not configured." : reachable
       ? "The Java proxy responded to its server-list query."
       : "The bot could not reach the Java proxy. This does not prove that every backend is offline."))
@@ -36,7 +38,7 @@ export function networkStatusPayload(config, status, { board = false } = {}) {
       { name: "Proxy response time", value: reachable && knownCount(status.latency) ? status.latency + " ms" : "Unavailable", inline: true },
       { name: "Java Edition", value: config.host ? config.host + ":" + config.javaPort : "Ask staff for the current address.", inline: false },
       { name: "Bedrock Edition", value: (config.host ? config.host + ":" + config.bedrockPort : "Ask staff for the current address.") + "\nTransport not separately checked", inline: false },
-      { name: "Eloadoa SMP", value: backendCount, inline: false },
+      { name: "Eloadoa SMP", value: maintenance ? maintenance + "\n" + backendCount : backendCount, inline: false },
       { name: "Seven Crowns", value: "On hold", inline: true },
       { name: "Last checked", value: checked, inline: true }
     )

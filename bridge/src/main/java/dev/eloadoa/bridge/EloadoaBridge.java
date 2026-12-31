@@ -29,6 +29,9 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
     private HttpClient http;
     private ThreadPoolExecutor workers;
     private BukkitTask task;
+    private long lastAttempt;
+    private String lastAttemptMaintenance;
+    private volatile String deliveredMaintenance;
     private VerificationMenu menu;
     private AccessWorker access;
     private boolean autoOpenVerificationMenu;
@@ -61,7 +64,7 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 menu=new VerificationMenu(this,workers,this::lookupVerification);
                 getLogger().info("Verification-only bridge enabled. No snapshots or whitelist access.");
             }else{
-                task=Bukkit.getScheduler().runTaskTimer(this,this::capture,40L,interval*20L);
+                task=Bukkit.getScheduler().runTaskTimer(this,()->capture(interval),40L,40L);
                 if(getConfig().getBoolean("access-enabled",false)){
                     String accessSecret=getConfig().getString("access-secret","");
                     if(!accessSecret.matches("[a-fA-F0-9]{64}")||accessSecret.equalsIgnoreCase(secret))throw new IllegalArgumentException("Separate access secret required");
@@ -99,9 +102,28 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
             return BridgeProtocol.foreman(key->{try{return m.invoke(null,key,null,false);}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}});
         }catch(Exception|LinkageError e){warn("foreman","Foreman variables unavailable; publishing unknown instead of fabricated progress.");return "null";}
     }
-    private void capture(){
-        if(!active||!sending.compareAndSet(false,true))return;
-        long now=System.currentTimeMillis();
+    private String maintenance(){
+        Plugin core=Bukkit.getPluginManager().getPlugin("EloadoaCore");
+        if(core==null||!core.isEnabled())return "null";
+        try{
+            Object result=core.getClass().getMethod("maintenanceStatus").invoke(core);
+            // Only accept the narrow read-only status schema from Core.
+            if(result instanceof String value&&(value.equals("null")||
+                value.matches("\\{\"mode\":\"(?:open|locked)\",\"deadline\":0\\}")||
+                value.matches("\\{\"mode\":\"countdown\",\"deadline\":[0-9]{1,16}\\}")))return value;
+        }catch(NoSuchMethodException e){return "null";}
+        catch(Exception|LinkageError e){warn("maintenance","Core maintenance status unavailable.");}
+        return "null";
+    }
+    private void capture(int interval){
+        if(!active||sending.get())return;
+        long now=System.currentTimeMillis(),mono=System.nanoTime()/1_000_000L;
+        String maintenance=maintenance();
+        boolean changed=!Objects.equals(maintenance,deliveredMaintenance);
+        boolean newAttempt=!Objects.equals(maintenance,lastAttemptMaintenance);
+        if(!newAttempt&&mono-lastAttempt<(changed?5000:interval*1000L))return;
+        if(!sending.compareAndSet(false,true))return;
+        lastAttempt=mono;lastAttemptMaintenance=maintenance;
         int players=Bukkit.getOnlinePlayers().size();
         String foreman=foreman();
         Plugin guilds=guildsEnabled?Bukkit.getPluginManager().getPlugin("EloadoaGuilds"):null;
@@ -111,8 +133,9 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
                 try{
                     String data="null";
                     if(file!=null)try{data=BridgeProtocol.guilds(file);}catch(Exception e){warn("guilds","Guild data unavailable; check schema and plugin storage.");}
-                    if(!request("/bridge/v1/snapshot",BridgeProtocol.snapshot(now,players,foreman,data)).equals("{\"kind\":\"ok\"}"))
+                    if(!request("/bridge/v1/snapshot",BridgeProtocol.snapshot(now,players,foreman,data,maintenance)).equals("{\"kind\":\"ok\"}"))
                         warn("snapshot","Snapshot rejected by Discord bridge.");
+                    else deliveredMaintenance=maintenance;
                 }catch(Exception e){warn("network","Cannot deliver snapshot; check bot endpoint, private firewall, clock and shared secret.");}
                 finally{sending.set(false);}
             });

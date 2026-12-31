@@ -1,9 +1,9 @@
 name: EloadoaBridge
-version: 0.4.0
+version: 0.5.0
 main: dev.eloadoa.bridge.EloadoaBridge
 api-version: '1.21'
 description: Signed private bridge for Eloadoa Discord status, project, guilds and identity linking.
-softdepend: [Skript, EloadoaGuilds]
+softdepend: [Skript, EloadoaGuilds, EloadoaCore]
 commands:
   verify:
     description: Open the verification lobby menu.

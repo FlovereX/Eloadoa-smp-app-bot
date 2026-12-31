@@ -2,6 +2,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { validateMaintenance } from "./maintenance-schema.js";
 
 const UUID=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const DISCORD_ID=/^\d{17,20}$/;
@@ -59,7 +60,8 @@ export function validateSnapshot(value){
       return {id:g.id,name:g.name,tag:g.tag,xp:g.xp,members:g.members,level};
     }).sort((a,b)=>b.xp-a.xp||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
   }
-  return {schema:1,server:"eloadoa",generatedAt:value.generatedAt,players:value.players,foreman,guilds};
+  return {schema:1,server:"eloadoa",generatedAt:value.generatedAt,players:value.players,foreman,guilds,
+    ...(value.maintenance===undefined?{}:{maintenance:validateMaintenance(value.maintenance,value.generatedAt)})};
 }
 export function createSnapshots(now=Date.now){
   let latest=null;

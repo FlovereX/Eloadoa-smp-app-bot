@@ -1,3 +1,9 @@
+## 2.10.0
+- Add signed, read-only SMP maintenance state to the existing status board, /status, and bot presence.
+- Announce scheduled shutdown, maintenance, and reopening in the configured announcements channel; persist transitions to avoid duplicate notices.
+- EloadoaBridge 0.5.0 reads optional EloadoaCore 0.1.3+ maintenance state. No remote shutdown control, new port, new secret, or whitelist changes.
+- Old snapshots remain compatible. Stale data is identified as last known, not proof of offline status.
+
 ## 2.9.0
 - Show live proxy player counts in the bot's Discord Watching presence by default, with explicit unreachable, unavailable, and unconfigured states.
 - Use the existing shared status probe and refresh interval; configurable opt-out, no extra intents or channels.

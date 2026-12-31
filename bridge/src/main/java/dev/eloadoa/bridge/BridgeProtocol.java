@@ -95,8 +95,9 @@ final class BridgeProtocol {
         }
         return list.toString();
     }
-    static String snapshot(long now,int players,String foreman,String guilds){
-        return "{\"schema\":1,\"server\":\"eloadoa\",\"generatedAt\":"+now+",\"players\":"+players+",\"foreman\":"+foreman+",\"guilds\":"+guilds+"}";
+    static String snapshot(long now,int players,String foreman,String guilds){return snapshot(now,players,foreman,guilds,"null");}
+    static String snapshot(long now,int players,String foreman,String guilds,String maintenance){
+        return "{\"schema\":1,\"server\":\"eloadoa\",\"generatedAt\":"+now+",\"players\":"+players+",\"foreman\":"+foreman+",\"guilds\":"+guilds+",\"maintenance\":"+maintenance+"}";
     }
     static String link(String code,UUID uuid,String name){
         return "{\"code\":"+json(code)+",\"uuid\":"+json(uuid.toString())+",\"name\":"+json(name)+"}";

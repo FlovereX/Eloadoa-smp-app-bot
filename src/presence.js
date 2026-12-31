@@ -5,6 +5,10 @@ export function networkPresence(config, status) {
   let name, indicator = "online";
   if (!statusConfigured(config)) {
     name = "Eloadoa SMP | /apply";
+  } else if (status?.reachable === true && (status.backend?status.backend.maintenance:status.lastMaintenance)?.mode && (status.backend?status.backend.maintenance:status.lastMaintenance).mode!=="open") {
+    indicator = "idle";
+    const maintenance = status.backend?status.backend.maintenance:status.lastMaintenance;
+    name = maintenance.mode==="countdown"&&maintenance.deadline<=Date.now() ? "SMP shutdown awaiting confirmation | /status" : status.backend ? "SMP maintenance | /status" : "SMP maintenance last reported | /status";
   } else if (status?.reachable === true) {
     const count = playerCount(status);
     name = count === null ? "Java proxy online | /status" : count.replace(" / ", "/") + (count === "1" ? " player online" : " players online");

@@ -10,6 +10,7 @@ import { loadState, saveState } from "./state.js";
 import { createStatusService } from "./minecraft.js";
 import { createPresenceUpdater } from "./presence.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
+import { createMaintenanceMonitor } from "./maintenance.js";
 import { createMilestonePublisher } from "./milestones.js";
 import { foremanLive, guildLive } from "./live-ui.js";
 import { createStatusBoard, loadBoardState, saveBoardState } from "./status-board.js";
@@ -33,7 +34,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds],
   allowedMentions: NO_MENTIONS,
 });
-let guild, pollTimer, statusTimer, milestoneTimer, bridgeServer, links, stopping = false;
+let guild, pollTimer, statusTimer, milestoneTimer, maintenanceTimer, bridgeServer, links, stopping = false;
 const snapshots = createSnapshots();
 if(config.bridgeEnabled){
   try{links=createLinks(config.linkFile);}
@@ -68,20 +69,22 @@ async function getStatusChannel() {
   }
   return channel;
 }
-const networkStatus = async () => ({...await status(), backend: snapshots.get()});
+const networkStatus = async () => ({...await status(), backend: snapshots.get(), lastMaintenance: maintenanceMonitor.last()});
 const updatePresence = createPresenceUpdater({
-  config, readStatus: status, isReady: () => !stopping && client.isReady(),
+  config, readStatus: networkStatus, isReady: () => !stopping && client.isReady(),
   setPresence: presence => client.user.setPresence(presence),
 });
 const updateStatusBoard = createStatusBoard({ config, getChannel: getStatusChannel, status: networkStatus, botId: () => client.user.id,
   load: () => loadBoardState(config.statusStateFile), save: next => saveBoardState(config.statusStateFile, next) });
-const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:async()=>{
+async function getAnnouncementChannel(){
   const channel=await client.channels.fetch(config.announcementChannelId,{force:true});
   if(!channel||channel.guild?.id!==config.guildId||!channel.isTextBased()||channel.isThread())throw new Error("Invalid announcements channel");
   const perms=channel.permissionsFor(guild.members.me||await guild.members.fetchMe());
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
   return channel;
-}});
+}
+const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:getAnnouncementChannel});
+const maintenanceMonitor = createMaintenanceMonitor({file:config.maintenanceFile,snapshots,getChannel:config.announcementChannelId?getAnnouncementChannel:undefined});
 const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant, syncRoles: apps => approvedRoleSync(guild,apps), accessView });
 
 async function notifyApplicant(application) {
@@ -290,6 +293,11 @@ client.once(Events.ClientReady, async () => {
     }
     if (config.bridgeEnabled&&links) {
       bridgeServer=startBridge({config,snapshots,links,access});
+      async function maintenanceLoop(){
+        if(await maintenanceMonitor.update())await Promise.all([updatePresence(), updateStatusBoard()]);
+        if(!stopping)maintenanceTimer=setTimeout(maintenanceLoop,3000);
+      }
+      void maintenanceLoop();
       if(config.announcementChannelId){
         async function milestoneLoop(){
           await milestoneUpdate();
@@ -317,7 +325,7 @@ client.once(Events.ClientReady, async () => {
 client.on(Events.Error, () => console.error("Discord connection error."));
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
-    stopping = true; clearTimeout(pollTimer); clearTimeout(statusTimer); clearTimeout(milestoneTimer); access?.close(); bridgeServer?.close();
+    stopping = true; clearTimeout(pollTimer); clearTimeout(statusTimer); clearTimeout(milestoneTimer); clearTimeout(maintenanceTimer); access?.close(); bridgeServer?.close();
     await client.destroy();
   });
 }
