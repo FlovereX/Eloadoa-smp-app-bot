@@ -22,6 +22,25 @@ final class FeedProtocol {
         if(!KINDS.contains(kind)||!safe(player,33)||!safe(value,kind.equals("chat")?240:400))throw new IllegalArgumentException("Invalid feed event");
         return "{\"id\":\""+UUID.randomUUID().toString().replace("-","")+"\",\"kind\":"+BridgeProtocol.json(kind)+",\"player\":"+BridgeProtocol.json(player)+",\"text\":"+BridgeProtocol.json(value)+"}";
     }
+    static final int CHAT_BATCH_LIMIT=4, CHAT_REPLY_LIMIT=8192;
+    static List<Chat> decodeBatch(String response){
+        if("{\"kind\":\"none\"}".equals(response))return List.of();
+        String prefix="{\"kind\":\"batch\",\"messages\":[";
+        if(response==null||response.length()>CHAT_REPLY_LIMIT||!response.startsWith(prefix)||!response.endsWith("]}"))
+            throw new IllegalArgumentException("Invalid chat batch");
+        String body=response.substring(prefix.length(),response.length()-2);
+        if(body.isEmpty())throw new IllegalArgumentException("Empty chat batch");
+        // Each element consists solely of fixed JSON fields, UUID and Base64; no nested data or escaping.
+        String[] entries=body.split("(?<=\\}),(?=\\{)",-1);
+        if(entries.length>CHAT_BATCH_LIMIT)throw new IllegalArgumentException("Too many chat messages");
+        List<Chat> chats=new ArrayList<>(entries.length);
+        for(String entry:entries){
+            Chat chat=decode(entry);
+            if(chat==null||chat.display()==null)throw new IllegalArgumentException("Missing chat member identity");
+            chats.add(chat);
+        }
+        return List.copyOf(chats);
+    }
     static Chat decode(String response){
         if("{\"kind\":\"none\"}".equals(response))return null;
         Matcher m=RESPONSE.matcher(response);

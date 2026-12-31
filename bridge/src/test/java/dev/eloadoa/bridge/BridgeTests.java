@@ -74,6 +74,24 @@ public final class BridgeTests {
         var v2=FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"SGVsbG8=\",\"display\":\"VGVzdA==\"}");
         check(v2.display().equals("Test")&&v2.text().equals("Hello"));
         reject(()->FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"SGVsbG8=\",\"display\":\"Cg==\"}"));
+        String entry="{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"SGVsbG8=\",\"display\":\"VGVzdA==\"}";
+        String second=entry.replace(id.toString(),other.toString());
+        String prefix="{\"kind\":\"batch\",\"messages\":[",suffix="]}";
+        check(FeedProtocol.decodeBatch("{\"kind\":\"none\"}").isEmpty());
+        var batch=FeedProtocol.decodeBatch(prefix+entry+","+second+suffix);
+        check(batch.size()==2&&batch.get(0).player().equals(id)&&batch.get(1).player().equals(other));
+        check(FeedProtocol.decodeBatch(prefix+String.join(",",Collections.nCopies(4,entry))+suffix).size()==4);
+        reject(()->FeedProtocol.decodeBatch(prefix+String.join(",",Collections.nCopies(5,entry))+suffix));
+        reject(()->FeedProtocol.decodeBatch(prefix+suffix));
+        reject(()->FeedProtocol.decodeBatch(prefix+entry+",null"+suffix));
+        reject(()->FeedProtocol.decodeBatch(prefix+entry.replace(",\"display\":\"VGVzdA==\"","")+suffix));
+        reject(()->FeedProtocol.decodeBatch(prefix+entry+","+second.replace("SGVsbG8=","Cg==")+suffix));
+        reject(()->FeedProtocol.decodeBatch(prefix+entry+",{\"kind\":\"command\",\"text\":\"op\"}"+suffix));
+        reject(()->FeedProtocol.decodeBatch(prefix+"x".repeat(8192)+suffix));
+        String maxText=Base64.getEncoder().encodeToString("漢".repeat(240).getBytes(StandardCharsets.UTF_8));
+        String maxName=Base64.getEncoder().encodeToString("漢".repeat(48).getBytes(StandardCharsets.UTF_8));
+        String maxEntry=entry.replace("SGVsbG8=",maxText).replace("VGVzdA==",maxName);
+        check(FeedProtocol.decodeBatch(prefix+String.join(",",Collections.nCopies(4,maxEntry))+suffix).size()==4);
         System.out.println("Bridge protocol and verification menu protocol tests passed.");
     }
 }

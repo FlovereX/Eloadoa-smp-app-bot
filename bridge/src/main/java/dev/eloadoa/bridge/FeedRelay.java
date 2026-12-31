@@ -38,7 +38,7 @@ final class FeedRelay implements Listener,AutoCloseable {
         Bukkit.getPluginManager().registerEvents(this,plugin);
         if(enabled.contains("chat")&&plugin.getConfig().getBoolean("feeds.mirror-public-chat",false))
             Bukkit.getPluginManager().registerEvent(ChatEvent.class,this,EventPriority.MONITOR,(listener,event)->publicChat((ChatEvent)event),plugin,true);
-        if(enabled.contains("chat"))pollTask=Bukkit.getScheduler().runTaskTimer(plugin,this::poll,40L,60L);
+        if(enabled.contains("chat"))pollTask=Bukkit.getScheduler().runTaskTimer(plugin,this::poll,20L,20L);
     }
     private boolean inWorld(Player p){return p!=null&&p.isOnline()&&worlds.contains(p.getWorld().getName());}
     private boolean canChat(Player p){
@@ -193,12 +193,31 @@ final class FeedRelay implements Listener,AutoCloseable {
         if(!active||!polling.compareAndSet(false,true))return;
         try{pollWorker.execute(()->{
             try{
-                FeedProtocol.Chat c=FeedProtocol.decode(request.send("/bridge/v1/chat-poll","{\"schema\":2}"));
-                if(c!=null&&active){
-                    boolean allowed=c.display()!=null&&offlinePermission.allowed(c.player());
-                    Bukkit.getScheduler().runTask(plugin,()->deliverDiscord(c,allowed));
-                }
-            }catch(Exception ignored){}
+                List<FeedProtocol.Chat> chats=FeedProtocol.decodeBatch(request.send("/bridge/v1/chat-poll","{\"schema\":3}"));
+                if(chats.isEmpty()||!active)return;
+                // Determine which players need offline permission resolution on the server thread.
+                // Online accounts are checked by Bukkit at actual delivery; avoid needless LuckPerms storage reads.
+                Future<Set<UUID>> classification=Bukkit.getScheduler().callSyncMethod(plugin,()->{
+                    Set<UUID> offline=new HashSet<>();
+                    for(var chat:chats)if(Bukkit.getPlayer(chat.player())==null)offline.add(chat.player());
+                    return offline;
+                });
+                Set<UUID> offline;
+                try{offline=classification.get(2,TimeUnit.SECONDS);}
+                finally{if(!classification.isDone())classification.cancel(false);}
+                if(!active)return;
+                Map<UUID,CompletableFuture<Boolean>> checks=new HashMap<>();
+                for(UUID id:offline)checks.put(id,offlinePermission.allowed(id));
+                // Start all distinct offline queries together; a timeout cannot accumulate per message.
+                CompletableFuture.allOf(checks.values().toArray(CompletableFuture[]::new)).get(4,TimeUnit.SECONDS);
+                Set<UUID> allowed=new HashSet<>();
+                checks.forEach((id,result)->{if(Boolean.TRUE.equals(result.getNow(false)))allowed.add(id);});
+                if(active)Bukkit.getScheduler().runTask(plugin,()->{
+                    // A disconnect between classification and delivery without a completed offline check fails closed.
+                    for(var chat:chats)deliverDiscord(chat,allowed.contains(chat.player()));
+                });
+            }catch(InterruptedException e){Thread.currentThread().interrupt();}
+            catch(Exception ignored){}
             finally{polling.set(false);}
         });}catch(RejectedExecutionException e){polling.set(false);}
     }

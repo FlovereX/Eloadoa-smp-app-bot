@@ -94,11 +94,14 @@ async function getFeedChannel(kind){
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks","ReadMessageHistory"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw Error("Missing feed permission");
   return channel;
 }
-async function discordChatMember(userId){
+async function discordChatMember(userId,context={}){
   if(!guild||!client.isReady())return null;
-  const member=await guild.members.fetch({user:userId,force:true,cache:false});
+  // A single fresh channel fetch per poll, in parallel with fresh member lookups.
+  const [member,channel]=await Promise.all([
+    guild.members.fetch({user:userId,force:true,cache:false}),
+    context.channel??=getFeedChannel("chat")
+  ]);
   if(!member||member.user.bot||member.isCommunicationDisabled())return null;
-  const channel=await getFeedChannel("chat");
   if(!channel.permissionsFor(member)?.has([PermissionsBitField.Flags.ViewChannel,PermissionsBitField.Flags.SendMessages]))return null;
   return {displayName:member.displayName,username:member.user.username};
 }

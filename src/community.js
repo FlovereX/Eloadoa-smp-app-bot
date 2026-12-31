@@ -41,7 +41,7 @@ export function bugPermission(interaction,config){
 /** Bounded, ephemeral, signed transport; no raw chat logs or remote execution. */
 export function createCommunity({config,getChannel,botId,links,discordMember=async()=>null,now=Date.now,log=console}){
   const seen=new Map(),rates=new Map(),chatQueue=[],chatRate=new Map(),bugBusy=new Set();
-  let sending=0,windowStart=0,total=0;
+  let sending=0,windowStart=0,total=0,pollingChat=false;
   function prune(){
     const time=now();
     for(const [id,expires] of seen)if(expires<=time)seen.delete(id);
@@ -79,22 +79,40 @@ export function createCommunity({config,getChannel,botId,links,discordMember=asy
       return "queued";
     },
     async pollChat(schema=1){
-      if(!config.feedChannels.chat)return {kind:"none"};
+      if(!config.feedChannels.chat||pollingChat)return {kind:"none"};
       prune();
-      const m=chatQueue.shift();
-      if(!m||links?.get(m.userId)?.uuid?.toLowerCase()!==m.uuid)return {kind:"none"};
-      // Fetch fresh membership, timeout and channel permissions just before delivery.
-      // Bound the wait so a Discord outage cannot hold the signed HTTP request open.
-      let timer,member;
-      try{member=await Promise.race([discordMember(m.userId),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2500);})]);}
-      catch{return {kind:"none"};}finally{clearTimeout(timer);}
-      if(!member||m.expires<=now()||links?.get(m.userId)?.uuid?.toLowerCase()!==m.uuid)return {kind:"none"};
-      const response={kind:"message",uuid:m.uuid,text:Buffer.from(m.text,"utf8").toString("base64")};
-      if(schema===2){
-        const display=validText(member.displayName,48)?member.displayName:validText(member.username,48)?member.username:"Discord member";
-        response.display=Buffer.from(display,"utf8").toString("base64");
-      }
-      return response;
+      if(!chatQueue.length)return {kind:"none"};
+      // Old bridges consume one message. Version 3 drains a bounded batch in FIFO order.
+      const batch=chatQueue.splice(0,schema===3?4:1);
+      pollingChat=true;
+      try{
+        const context={},checks=new Map();
+        function checkMember(m){
+          if(!checks.has(m.userId)){
+            checks.set(m.userId,(async()=>{
+              let timer;
+              try{
+                return await Promise.race([discordMember(m.userId,context),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2500);})]);
+              }catch{return null;}finally{clearTimeout(timer);}
+            })());
+          }
+          return checks.get(m.userId);
+        }
+        // Only in-flight checks may be shared, never cached across polls. Check distinct users concurrently.
+        const members=await Promise.all(batch.map(m=>links?.get(m.userId)?.uuid?.toLowerCase()===m.uuid?checkMember(m):null));
+        const messages=[];
+        for(let i=0;i<batch.length;i++){
+          const m=batch[i],member=members[i];
+          if(!member||m.expires<=now()||links?.get(m.userId)?.uuid?.toLowerCase()!==m.uuid)continue;
+          const response={kind:"message",uuid:m.uuid,text:Buffer.from(m.text,"utf8").toString("base64")};
+          if(schema===2||schema===3){
+            const display=validText(member.displayName,48)?member.displayName:validText(member.username,48)?member.username:"Discord member";
+            response.display=Buffer.from(display,"utf8").toString("base64");
+          }
+          messages.push(response);
+        }
+        return !messages.length?{kind:"none"}:schema===3?{kind:"batch",messages}:messages[0];
+      }finally{pollingChat=false;}
     },
     async bugAction(interaction){
       const match=/^bug_(ack|resolve)_([a-f0-9]{32})$/.exec(interaction.customId??"");

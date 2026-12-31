@@ -91,6 +91,46 @@ test("schema 2 uses fresh trusted Discord member name; denies timeouts, departur
   h.setMember({displayName:"bad\nname",username:"discorduser"});
   assert.deepEqual(await h.community.pollChat(2),{kind:"message",uuid,text:"SGVsbG8=",display:Buffer.from("discorduser").toString("base64")});
 });
+test("schema 3 drains at most four messages in FIFO order without replay; old schemas stay compatible",async()=>{
+  const h=harness(),args={userId:user,guildId,channelId:chat};
+  for(let i=0;i<5;i++){
+    assert.equal(await h.community.enqueueChat({...args,text:"Message "+i}),"queued");
+    assert.equal(await h.community.enqueueChat({...args,text:"Spam"}),"busy");
+    h.advance(2001);
+  }
+  const batch=await h.community.pollChat(3);
+  assert.equal(batch.kind,"batch");assert.equal(batch.messages.length,4);
+  assert.deepEqual(batch.messages.map(m=>Buffer.from(m.text,"base64").toString()),["Message 0","Message 1","Message 2","Message 3"]);
+  assert.ok(batch.messages.every(m=>m.uuid===uuid&&Buffer.from(m.display,"base64").toString()==="Test Discord"));
+  const last=await h.community.pollChat(2);
+  assert.equal(Buffer.from(last.text,"base64").toString(),"Message 4");
+  assert.deepEqual(await h.community.pollChat(3),{kind:"none"});
+});
+test("batch moderation checks are concurrent and fresh; revoke, timeout and expiry fail closed independently",async()=>{
+  const ids=[user,staff,review,botId],records=new Map(ids.map((id,i)=>[id,{uuid:"00000000-0000-4000-8000-00000000000"+(i+1)}]));
+  let time=1700000000000;
+  const pending=new Map(),contexts=new Set();
+  const c=createCommunity({config,links:{get:id=>records.get(id)},getChannel:()=>null,botId:()=>botId,now:()=>time,log,
+    discordMember:(id,context)=>{contexts.add(context);return new Promise(resolve=>pending.set(id,resolve));}});
+  for(let i=0;i<4;i++)assert.equal(await c.enqueueChat({userId:ids[i],guildId,channelId:chat,text:"Message "+i}),"queued");
+  const poll=c.pollChat(3);
+  assert.equal(pending.size,4);assert.equal(contexts.size,1);
+  assert.deepEqual(await c.pollChat(3),{kind:"none"});
+  // The eligible message is retained even though a member is no longer allowed and another link is revoked.
+  records.delete(staff);
+  pending.get(botId)({displayName:"Fourth"});
+  pending.get(review)(null);
+  pending.get(staff)({displayName:"Revoked"});
+  pending.get(user)({displayName:"First"});
+  const batch=await poll;
+  assert.deepEqual(batch.messages.map(m=>Buffer.from(m.text,"base64").toString()),["Message 0","Message 3"]);
+  time+=2001;
+  assert.equal(await c.enqueueChat({userId:user,guildId,channelId:chat,text:"Expired in flight"}),"queued");
+  const next=c.pollChat(3);
+  assert.equal(contexts.size,2);time+=30001;
+  pending.get(user)({displayName:"First"});
+  assert.deepEqual(await next,{kind:"none"});
+});
 test("event rates are bounded independently",async()=>{
   const h=harness();for(let i=1;i<=8;i++)assert.equal((await h.community.receive(event("bug",i))).kind,"ok");
   assert.equal((await h.community.receive(event("bug",9))).kind,"busy");
@@ -126,8 +166,18 @@ test("private HTTP community routes bind exact SMP IP and sign response; verific
   const nonce="f".repeat(32);
   assert.deepEqual(await post(poll,{},"127.0.0.1",secret,nonce),{status:200,body:{kind:"message",uuid,text:"SGVsbG8="},signed:true});
   assert.equal((await post(poll,{},"127.0.0.1",secret,nonce)).status,401);
-  assert.equal((await post(poll,{schema:3},"127.0.0.1",secret)).status,400);
+  assert.equal((await post(poll,{schema:4},"127.0.0.1",secret)).status,400);
   h.advance(2001);
   await h.community.enqueueChat({userId:user,guildId,channelId:chat,text:"Hello"});
   assert.deepEqual(await post(poll,{schema:2},"127.0.0.1",secret),{status:200,body:{kind:"message",uuid,text:"SGVsbG8=",display:Buffer.from("Test Discord").toString("base64")},signed:true});
+  h.advance(2001);
+  await h.community.enqueueChat({userId:user,guildId,channelId:chat,text:"One"});
+  h.advance(2001);
+  await h.community.enqueueChat({userId:user,guildId,channelId:chat,text:"Two"});
+  assert.equal((await post(poll,{schema:3},"127.0.0.2",verify)).status,403);
+  const batch=await post(poll,{schema:3},"127.0.0.1",secret);
+  assert.equal(batch.status,200);assert.equal(batch.signed,true);
+  assert.equal(batch.body.kind,"batch");
+  assert.deepEqual(batch.body.messages.map(m=>Buffer.from(m.text,"base64").toString()),["One","Two"]);
+  assert.deepEqual(await post(poll,{schema:3},"127.0.0.1",secret),{status:200,body:{kind:"none"},signed:true});
 });

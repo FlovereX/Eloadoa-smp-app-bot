@@ -1,3 +1,8 @@
+## 2.14.1
+- EloadoaBridge 0.8.1 improves Discord-to-Minecraft latency: one-second polling and signed FIFO batches of up to four messages.
+- Fresh Discord membership/channel permissions are checked concurrently with a single channel fetch per batch; online accounts skip offline LuckPerms lookups and offline checks run concurrently.
+- Existing chat privacy, moderation, per-sender rate limits and queue expiry remain enforced. Older bridges remain supported by the new bot; update the bot first, then the SMP JAR. No configuration changes.
+
 ## 2.14.0
 - EloadoaBridge 0.8.0 adds opt-in automatic public SMP chat, with complete-audience, visibility, cancellation and plain-text checks.
 - Verified linked Discord users may chat while offline if currently whitelisted, previously joined, not profile-banned, unmuted and permitted by LuckPerms; current Discord membership, timeout and channel permissions are checked before delivery.

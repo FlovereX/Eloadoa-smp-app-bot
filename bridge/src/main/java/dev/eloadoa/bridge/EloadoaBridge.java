@@ -164,8 +164,8 @@ public final class EloadoaBridge extends JavaPlugin implements Listener {
         HttpRequest req=HttpRequest.newBuilder(endpoint.resolve(route)).timeout(Duration.ofSeconds(8))
           .header("Content-Type","application/json").header("X-Eloadoa-Timestamp",time).header("X-Eloadoa-Nonce",nonce)
           .header("X-Eloadoa-Signature",BridgeProtocol.sign(secret,route,time,nonce,body)).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-        // Discard oversized replies; expected responses contain a single short status token.
-        int limit=route.equals("/bridge/v1/chat-poll")?2048:128;
+        // Only chat can return a bounded batch; every other route keeps its short reply cap.
+        int limit=route.equals("/bridge/v1/chat-poll")?FeedProtocol.CHAT_REPLY_LIMIT:128;
         var future=http.sendAsync(req,info -> new ShortReply(limit));
         HttpResponse<String> response;
         try{response=future.get(9,TimeUnit.SECONDS);}

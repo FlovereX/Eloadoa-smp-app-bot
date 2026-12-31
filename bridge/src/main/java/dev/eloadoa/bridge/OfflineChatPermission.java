@@ -22,12 +22,18 @@ final class OfflineChatPermission {
         loader=l;api=a;
     }
     private Class<?> type(String name)throws ClassNotFoundException{return Class.forName(ROOT+name,true,loader);}
-    boolean allowed(UUID uuid){
-        if(api==null)return false;
+    CompletableFuture<Boolean> allowed(UUID uuid){
+        if(api==null)return CompletableFuture.completedFuture(false);
         try{
             Object manager=type("LuckPerms").getMethod("getUserManager").invoke(api);
             Object pending=type("model.user.UserManager").getMethod("loadUser",UUID.class).invoke(manager,uuid);
-            Object user=((CompletableFuture<?>)pending).get(3,TimeUnit.SECONDS);
+            return ((CompletableFuture<?>)pending).thenApply(this::hasPermission)
+                .orTimeout(3,TimeUnit.SECONDS).exceptionally(error->false);
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){return CompletableFuture.completedFuture(false);}
+    }
+    private boolean hasPermission(Object user){
+        if(user==null)return false;
+        try{
             Object context=type("LuckPerms").getMethod("getContextManager").invoke(api);
             Object options=type("context.ContextManager").getMethod("getStaticQueryOptions").invoke(context);
             Object cached=type("model.user.User").getMethod("getCachedData").invoke(user);
@@ -35,7 +41,6 @@ final class OfflineChatPermission {
             Object result=type("cacheddata.CachedPermissionData").getMethod("checkPermission",String.class).invoke(permissions,"eloadoabridge.chat");
             // The registered Bukkit permission defaults to true, so undefined is not an explicit denial.
             return result instanceof Enum<?> value&&(value.name().equals("TRUE")||value.name().equals("UNDEFINED"));
-        }catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
-        catch(ReflectiveOperationException|RuntimeException|ExecutionException|TimeoutException|LinkageError ignored){return false;}
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){return false;}
     }
 }
