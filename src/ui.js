@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
 import { whitelistCommand } from "./access-ui.js";
 import { acceptanceProblem } from "./review.js";
 import { networkStatusPayload } from "./network-status.js";
@@ -96,6 +96,10 @@ const commands = [
 ];
 export const slashCommands = [
   whitelistCommand,
+  new SlashCommandBuilder().setName("maintenancecleanup").setDescription("Preview or remove old bot maintenance notices")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addBooleanOption(o=>o.setName("confirm").setDescription("True deletes matching old notices; false previews").setRequired(true))
+    .addStringOption(o=>o.setName("before").setDescription("Optional message ID to continue scanning older messages").setMinLength(17).setMaxLength(20)).toJSON(),
   ...commands.map(([name, description]) => new SlashCommandBuilder().setName(name).setDescription(description).toJSON()),
   new SlashCommandBuilder().setName("claimapplication").setDescription("Privately claim your website application")
     .addStringOption(o=>o.setName("code").setDescription("Your private one-time code from the website").setRequired(true).setMinLength(32).setMaxLength(32)).toJSON(),

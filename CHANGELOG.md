@@ -1,3 +1,9 @@
+## 2.12.0
+- Reconcile a single temporary maintenance notice in place across shutdown, cancellation, maintenance and reopening; remove it about two minutes after confirmed reopening or cancellation.
+- Persist the notice identity and delivery reservation across restarts, recover ambiguous sends, and avoid stale relative countdowns.
+- Add administrator-only /maintenancecleanup with preview and explicit confirmation for exact legacy notices in the configured announcements channel. Other announcements and messages remain untouched.
+- Bot-only update; all existing Minecraft plugins, status board and admission behavior remain compatible.
+
 ## 2.11.0
 - Add private, expiring last-confirmed SMP whitelist cache, including manually whitelisted players, for maintenance waiting only.
 - EloadoaBridge 0.6.0 sends UUID-only signed snapshots from SMP and relays a correlated eligibility query from the verification backend using its existing distinct source IP and secret. Signed single-result response; no access mutation.

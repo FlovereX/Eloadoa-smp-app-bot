@@ -11,7 +11,7 @@ import { createStatusService } from "./minecraft.js";
 import { createPresenceUpdater } from "./presence.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
 import { createWaitAdmissions } from "./wait-admissions.js";
-import { createMaintenanceMonitor } from "./maintenance.js";
+import { createMaintenanceMonitor,createLegacyMaintenanceCleanup } from "./maintenance.js";
 import { createMilestonePublisher } from "./milestones.js";
 import { foremanLive, guildLive } from "./live-ui.js";
 import { createStatusBoard, loadBoardState, saveBoardState } from "./status-board.js";
@@ -82,11 +82,12 @@ async function getAnnouncementChannel(){
   const channel=await client.channels.fetch(config.announcementChannelId,{force:true});
   if(!channel||channel.guild?.id!==config.guildId||!channel.isTextBased()||channel.isThread())throw new Error("Invalid announcements channel");
   const perms=channel.permissionsFor(guild.members.me||await guild.members.fetchMe());
-  for(const flag of ["ViewChannel","SendMessages","EmbedLinks"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
+  for(const flag of ["ViewChannel","SendMessages","EmbedLinks","ReadMessageHistory"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw new Error("Missing announcement permission");
   return channel;
 }
 const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:getAnnouncementChannel});
-const maintenanceMonitor = createMaintenanceMonitor({file:config.maintenanceFile,snapshots,getChannel:config.announcementChannelId?getAnnouncementChannel:undefined});
+const maintenanceMonitor = createMaintenanceMonitor({file:config.maintenanceFile,snapshots,getChannel:config.announcementChannelId?getAnnouncementChannel:undefined,channelId:config.announcementChannelId,botId:()=>client.user.id});
+const cleanupMaintenance=createLegacyMaintenanceCleanup({getChannel:getAnnouncementChannel,channelId:config.announcementChannelId,botId:()=>client.user.id});
 const poller = createPoller({ api, getChannel, botId: () => client.user.id, state, persist: () => saveState(config.dataFile, state), config, notify: notifyApplicant, syncRoles: apps => approvedRoleSync(guild,apps), accessView });
 
 async function notifyApplicant(application) {
@@ -134,6 +135,21 @@ async function onInteraction(interaction) {
   const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
   if (interaction.isChatInputCommand()) {
     const name = interaction.commandName;
+    if(name==="maintenancecleanup"){
+      if(!config.announcementChannelId||interaction.channelId!==config.announcementChannelId||!interaction.memberPermissions?.has(PermissionsBitField.Flags.Administrator))
+        return reply("Use this command as a Discord administrator in the configured announcements channel.");
+      const confirm=interaction.options.getBoolean("confirm",true),before=interaction.options.getString("before")?.trim();
+      if(before&&!/^\d{17,20}$/.test(before))return reply("Provide a valid message ID or leave before empty.");
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      const r=await cleanupMaintenance({confirm,before});
+      if(r.kind==="busy")return interaction.editReply("A maintenance cleanup is already running.");
+      if(r.kind==="invalid")return interaction.editReply("Announcements channel or message ID is invalid.");
+      const summary=(confirm?"Removed: "+r.deleted+" · Failed: "+r.failed:"Preview: "+r.matched+" matching old notices (nothing deleted)")+" · Scanned: "+r.scanned+".";
+      return interaction.editReply(summary+(r.kind==="error"?" History scan could not finish. Check permissions.":"")+
+        (r.more&&r.before?" To continue scanning older messages, run /maintenancecleanup with before:"+r.before+".":"")+
+        (!confirm?" Run with confirm:true to delete matching notices.":"")+
+        " The current maintenance notice, other announcements and other users' messages are excluded.");
+    }
     if (name === "applicationreply") {
       if(interaction.user.bot)return reply("This command is for applicants.");
       const id=interaction.options.getString("reference",true).trim(), text=interaction.options.getString("response",true).trim();
