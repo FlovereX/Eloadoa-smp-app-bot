@@ -1,3 +1,8 @@
+## 2.14.0
+- EloadoaBridge 0.8.0 adds opt-in automatic public SMP chat, with complete-audience, visibility, cancellation and plain-text checks.
+- Verified linked Discord users may chat while offline if currently whitelisted, previously joined, not profile-banned, unmuted and permitted by LuckPerms; current Discord membership, timeout and channel permissions are checked before delivery.
+- Versioned signed chat response retains old bridge compatibility; Discord name plus linked Minecraft name, short-lived queue, separate polling worker and no relay loops. Existing explicit commands remain available.
+
 ## 2.13.0
 - EloadoaBridge 0.7.0 and bot add opt-in signed SMP event feeds, explicit two-way network chat, public vanilla death and non-recipe advancement summaries, and private beta bug reports with staff acknowledge/resolve buttons.
 - Add dedicated live Foreman progress board and route project milestones separately from guild updates.

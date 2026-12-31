@@ -96,7 +96,7 @@ const commands = [
 ];
 export const slashCommands = [
   whitelistCommand,
-  new SlashCommandBuilder().setName("mcchat").setDescription("Send a chat message to the SMP (linked online player)")
+  new SlashCommandBuilder().setName("mcchat").setDescription("Send a public chat message to the SMP (linked approved player)")
     .addStringOption(o=>o.setName("message").setDescription("Message to the game; linked account must be online").setRequired(true).setMinLength(1).setMaxLength(240)).toJSON(),
   new SlashCommandBuilder().setName("maintenancecleanup").setDescription("Preview or remove old bot maintenance notices")
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)

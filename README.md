@@ -236,13 +236,13 @@ The existing data/maintenance.json file migrates from schema 1 automatically and
 A Discord administrator can use `/maintenancecleanup confirm:false` in the configured announcement channel to preview matches, then `/maintenancecleanup confirm:true` to remove them. This matches only the exact original bot-authored shutdown scheduled/canceled and maintenance started/ended messages, never the new marked live notice, other bot announcements, or human messages. It scans up to 500 recent messages and deletes at most 50 per invocation, with a time bound. If the command returns a continuation message ID, use the optional `before` parameter to scan further back. If any deletion fails, repeat the scan after checking permissions. Ordinary Discord message deletion is permanent; preview before confirming. No prior maintenance records are deleted automatically during migration.
 
 
-## Community feeds (bot 2.13.0, bridge 0.7.0)
+## Community feeds (bot 2.14.0, bridge 0.8.0)
 
 Update EloadoaBridge **on Eloadoa SMP Paper only**. Keep the old configuration and add the feeds block shown below. The verification backend can keep 0.6.0, and Velocity and EloadoaCore need no update. Existing private bot endpoint, signing keys and exact SMP allowed source IP are reused. Feed channel IDs in the bot .env are individually opt-in, distinct from review, status and announcements. The existing bot will start unchanged if no feed IDs are filled in.
 
 | Bot environment variable | Channel | Feature |
 | --- | --- | --- |
-| SMP_CHAT_CHANNEL_ID | server-chat | Explicit cross-platform chat |
+| SMP_CHAT_CHANNEL_ID | server-chat | Public two-way cross-platform chat |
 | SMP_PROJECT_CHANNEL_ID | community-project | Persistent live Foreman board and project milestones |
 | SMP_AUCTION_CHANNEL_ID | auctions | Trusted auction-summary adapter |
 | SMP_DEATH_CHANNEL_ID | server-deaths | Public death summaries |
@@ -259,6 +259,7 @@ feeds:
   enabled: true
   worlds: [world, world_nether, world_the_end]
   chat: true
+  mirror-public-chat: true
   death: true
   achievement: true
   bug: true
@@ -268,9 +269,9 @@ feeds:
 ```
 Confirm these are your actual survival world names. Hub, verification and Seven Crowns are excluded. Paper feeds default off even after updating.
 
-- Minecraft players use /dchat <message> to explicitly send public cross-platform chat. Discord users use /mcchat message:... in server-chat. For this first release the sending Minecraft account must be online in the configured survival worlds, currently whitelisted, not profile banned, permitted to use eloadoabridge.chat, and unmuted in EssentialsX. If EssentialsX's mute API is unavailable, chat fails closed. This deliberately does not mirror ordinary Minecraft chat, private messages, guild chat or staff chat. Discord users also need an active verified account link. A Discord queue acknowledgment is not confirmation of game delivery. Chat is sent as a labeled system message, not signed player speech. The in-game relay respects visibility between players. No command execution is available from Discord.
-- Optional SMP_CHAT_DISCORD_MESSAGES=true enables ordinary Discord text relay only in server-chat; enable Message Content Intent in the Discord developer portal first. Bots, webhooks, system messages, attachments, empty messages and unlinked accounts are ignored. Label the channel clearly before enabling this. Slash /mcchat needs no privileged intent.
-- Minecraft /bug <description> sends a private card to the configured staff-only bug channel; authorized staff can acknowledge and resolve it. Existing /report stays separate. Players should not submit secrets or private data; delivery and staff acknowledgment are distinct.
+- Upgrade the bot before replacing the SMP bridge JAR. Keep existing secrets and config.yml. Set feeds.mirror-public-chat: true to mirror ordinary public Minecraft messages; the default is false. The bridge only mirrors uncanceled Paper chat with the complete online audience and console, known plain text, and an authenticated whitelisted sender in configured survival worlds. Guild /gc, whispers /w and direct command-based party/staff chat are not captured. Recipient-restricted chat and vanished senders are suppressed. Re-test before installing additional chat/channel plugins: plugins that disguise private chat as globally visible public events are not supported. Paper's synchronous ChatEvent is deliberately registered only when this feature is enabled, to safely inspect final audiences and Bukkit moderation state; the HTTP request runs off-thread.
+- Discord /mcchat and optional regular messages both require a verified link, current Discord membership (no timeout, view/send permission), an active SMP whitelist entry, no Minecraft profile ban, an existing SMP player record, EssentialsX unmuted state and eloadoabridge.chat permission. Online permission checks use Bukkit; offline checks use the installed LuckPerms API with server/static context (apply chat denials globally or in server context, not only a world). Users must have joined SMP at least once for offline moderation checks. IP-only bans cannot be checked for an offline address. Missing moderation/account data fails closed. Incoming messages are labeled [Discord] with Discord display name and linked Minecraft name and go to eligible survival worlds only. No remote commands or chat echo.
+- Set SMP_CHAT_DISCORD_MESSAGES=true to relay ordinary text in server-chat; enable Message Content Intent in the Discord developer portal first. Bot/webhook/system messages, attachments, other channels and unlinked accounts are ignored. Inform players that public messages in this channel and ordinary SMP public chat are shared before enabling. /dchat and /mcchat remain available without privileged intent. No queue acknowledgment guarantees delivery.
 - Feed events are best-effort, rate-limited, bounded and not replayed after downtime. The chat queue expires after 30 seconds, and each message is consumed at most once. Minecraft does not report pending messages as delivered. No separate full text log is persisted by the bot.
 - The Foreman board reuses signed snapshots and stores its message ID separately in data/project-message.json. Project milestone messages go to the project channel; guild events remain in server-announcements. Existing main status board, maintenance notice and application commands stay intact.
 

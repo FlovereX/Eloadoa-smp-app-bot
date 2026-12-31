@@ -27,6 +27,8 @@ feeds:
   enabled: false
   worlds: [world, world_nether, world_the_end]
   chat: false
+  # Ordinary public Minecraft chat (only complete, unrestricted audiences).
+  mirror-public-chat: false
   death: false
   achievement: false
   bug: false

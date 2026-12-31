@@ -1,9 +1,9 @@
 name: EloadoaBridge
-version: 0.7.0
+version: 0.8.0
 main: dev.eloadoa.bridge.EloadoaBridge
 api-version: '1.21'
 description: Signed private bridge for Eloadoa Discord status, project, guilds and identity linking.
-softdepend: [Skript, EloadoaGuilds, EloadoaCore, Essentials]
+softdepend: [Skript, EloadoaGuilds, EloadoaCore, Essentials, LuckPerms]
 commands:
   dchat:
     description: Send a public message to Discord via the SMP bridge.

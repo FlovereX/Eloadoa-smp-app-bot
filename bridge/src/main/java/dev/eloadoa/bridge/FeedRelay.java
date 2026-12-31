@@ -1,6 +1,7 @@
 package dev.eloadoa.bridge;
 
 import net.kyori.adventure.text.Component;
+import io.papermc.paper.event.player.ChatEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.*;
 import org.bukkit.command.*;
@@ -23,6 +24,8 @@ final class FeedRelay implements Listener,AutoCloseable {
     private final Set<String> worlds,enabled=new HashSet<>();
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.SECONDS,new ArrayBlockingQueue<>(24),r->{Thread t=new Thread(r,"EloadoaBridge-Feeds");t.setDaemon(true);return t;});
     private final Map<String,Long> cooldowns=new HashMap<>();
+    private final ExecutorService pollWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"EloadoaBridge-ChatPoll");t.setDaemon(true);return t;});
+    private final OfflineChatPermission offlinePermission;
     private final AtomicBoolean polling=new AtomicBoolean();
     private BukkitTask pollTask;
     private volatile boolean active=true;
@@ -31,19 +34,58 @@ final class FeedRelay implements Listener,AutoCloseable {
         this.plugin=plugin;this.request=request;
         worlds=Set.copyOf(plugin.getConfig().getStringList("feeds.worlds"));
         for(String k:FeedProtocol.KINDS)if(plugin.getConfig().getBoolean("feeds."+k,false))enabled.add(k);
+        offlinePermission=new OfflineChatPermission();
         Bukkit.getPluginManager().registerEvents(this,plugin);
+        if(enabled.contains("chat")&&plugin.getConfig().getBoolean("feeds.mirror-public-chat",false))
+            Bukkit.getPluginManager().registerEvent(ChatEvent.class,this,EventPriority.MONITOR,(listener,event)->publicChat((ChatEvent)event),plugin,true);
         if(enabled.contains("chat"))pollTask=Bukkit.getScheduler().runTaskTimer(plugin,this::poll,40L,60L);
     }
     private boolean inWorld(Player p){return p!=null&&p.isOnline()&&worlds.contains(p.getWorld().getName());}
     private boolean canChat(Player p){
         if(!inWorld(p)||!Bukkit.hasWhitelist()||!p.isWhitelisted()||p.isBanned()||!p.hasPermission("eloadoabridge.chat"))return false;
+        return unmuted(p.getUniqueId());
+    }
+    private boolean unmuted(UUID uuid){
         // Eloadoa uses EssentialsX for mutes. Refuse rather than bypass moderation if its API cannot be checked.
         Plugin ess=Bukkit.getPluginManager().getPlugin("Essentials");
         if(ess==null||!ess.isEnabled())return false;
         try{
-            Object user=ess.getClass().getMethod("getUser",UUID.class).invoke(ess,p.getUniqueId());
+            Object user=ess.getClass().getMethod("getUser",UUID.class).invoke(ess,uuid);
             return user!=null&&Boolean.FALSE.equals(user.getClass().getMethod("isMuted").invoke(user));
         }catch(ReflectiveOperationException|RuntimeException|LinkageError error){return false;}
+    }
+    /** Only normal Paper public-chat events. Private commands and direct sends never enter here. */
+    private void publicChat(ChatEvent e){
+            Player sender=e.getPlayer();
+            if(!active||e.isCancelled()||!canChat(sender))return;
+            Set<UUID> online=new HashSet<>(),viewers=new HashSet<>();
+            boolean visible=true,console=false,known=true;
+            for(Player p:Bukkit.getOnlinePlayers()){online.add(p.getUniqueId());visible&=p.canSee(sender);}
+            for(var audience:e.viewers()){
+                if(audience instanceof Player p)viewers.add(p.getUniqueId());
+                else if(audience.equals(Bukkit.getConsoleSender()))console=true;
+                else known=false;
+            }
+            if(!PublicChatPolicy.publicAudience(online,viewers,console,known,visible))return;
+            String body=PublicChatPolicy.plain(e.message());
+            if(body!=null&&rate("chat:"+sender.getUniqueId(),1500))submit("chat",sender.getName(),body,null);
+    }
+    private void deliverDiscord(FeedProtocol.Chat chat,boolean offlineAllowed){
+        if(!active||!Bukkit.hasWhitelist())return;
+        // Consult the current authoritative list, not the bot's role or a cached snapshot.
+        OfflinePlayer account=Bukkit.getWhitelistedPlayers().stream()
+            .filter(p->p.getUniqueId().equals(chat.player())).findFirst().orElse(null);
+        if(account==null||account.isBanned()||!account.hasPlayedBefore()||account.getName()==null||!unmuted(chat.player()))return;
+        Player online=Bukkit.getPlayer(chat.player());
+        if(online!=null){
+            if(!online.hasPermission("eloadoabridge.chat")||online.isBanned())return;
+        }else if(!offlineAllowed||chat.display()==null)return;
+        String name=account.getName();
+        if(!FeedProtocol.safe(name,33))return;
+        String display=chat.display()==null?name:chat.display()+" (MC: "+name+")";
+        Component line=Component.text("[Discord] ",NamedTextColor.AQUA)
+            .append(Component.text(display+": ",NamedTextColor.WHITE)).append(Component.text(chat.text(),NamedTextColor.GRAY));
+        for(Player recipient:Bukkit.getOnlinePlayers())if(inWorld(recipient)&&(online==null||recipient.canSee(online)))recipient.sendMessage(line);
     }
     private void tell(Player p,String text){p.sendMessage(Component.text(text,NamedTextColor.GRAY));}
     private void broadcast(Player author,String body,boolean fromDiscord){
@@ -56,16 +98,21 @@ final class FeedRelay implements Listener,AutoCloseable {
         cooldowns.entrySet().removeIf(e->e.getValue()<=now);
         if(cooldowns.size()>=1000||cooldowns.containsKey(key))return false;
         if(now-rateWindow>=60000){rateWindow=now;rateCount=0;}
-        if(rateCount>=60)return false;
+        if(rateCount>=100)return false;
         rateCount++;cooldowns.put(key,now+delay);return true;
     }
     private boolean submit(String kind,String name,String value,java.util.function.Consumer<String> ack){
         if(!active||!enabled.contains(kind))return false;
         final String body;
         try{body=FeedProtocol.event(kind,name,value);}catch(IllegalArgumentException ex){return false;}
+        final long queuedAt=System.nanoTime();
         try{
             worker.execute(()->{
                 String response;
+                if(kind.equals("chat")&&System.nanoTime()-queuedAt>TimeUnit.SECONDS.toNanos(10)){
+                    if(ack!=null&&active)Bukkit.getScheduler().runTask(plugin,()->ack.accept("{\"kind\":\"uncertain\"}"));
+                    return;
+                }
                 try{response=request.send("/bridge/v1/event",body);}catch(Exception e){response="{\"kind\":\"uncertain\"}";}
                 if(ack!=null&&active){
                     String result=response;
@@ -144,16 +191,16 @@ final class FeedRelay implements Listener,AutoCloseable {
     }
     private void poll(){
         if(!active||!polling.compareAndSet(false,true))return;
-        try{worker.execute(()->{
+        try{pollWorker.execute(()->{
             try{
-                FeedProtocol.Chat c=FeedProtocol.decode(request.send("/bridge/v1/chat-poll","{}"));
-                if(c!=null&&active)Bukkit.getScheduler().runTask(plugin,()->{
-                    if(!active)return;Player p=Bukkit.getPlayer(c.player());
-                    if(canChat(p))broadcast(p,c.text(),true);
-                });
+                FeedProtocol.Chat c=FeedProtocol.decode(request.send("/bridge/v1/chat-poll","{\"schema\":2}"));
+                if(c!=null&&active){
+                    boolean allowed=c.display()!=null&&offlinePermission.allowed(c.player());
+                    Bukkit.getScheduler().runTask(plugin,()->deliverDiscord(c,allowed));
+                }
             }catch(Exception ignored){}
             finally{polling.set(false);}
         });}catch(RejectedExecutionException e){polling.set(false);}
     }
-    @Override public void close(){active=false;if(pollTask!=null)pollTask.cancel();worker.shutdownNow();cooldowns.clear();}
+    @Override public void close(){active=false;if(pollTask!=null)pollTask.cancel();worker.shutdownNow();pollWorker.shutdownNow();cooldowns.clear();}
 }

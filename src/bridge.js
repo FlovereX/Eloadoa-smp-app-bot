@@ -166,8 +166,8 @@ export function startBridge({config,snapshots,links,access,waitAdmissions,commun
       if(isAccess)return respond(200,access.receive(data));
       if(feedEvent)return respond(200,await community.receive(data));
       if(chatPoll){
-        if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length!==0)return respond(400,{error:"invalid request"});
-        return respond(200,community.pollChat());
+        if(!data||typeof data!=="object"||Array.isArray(data)||!(Object.keys(data).length===0||Object.keys(data).length===1&&data.schema===2))return respond(400,{error:"invalid request"});
+        return respond(200,await community.pollChat(data.schema??1));
       }
       if(req.url.endsWith("/snapshot")){
         const accepted=snapshots.accept(data);

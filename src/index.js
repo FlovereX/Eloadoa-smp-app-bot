@@ -94,7 +94,21 @@ async function getFeedChannel(kind){
   for(const flag of ["ViewChannel","SendMessages","EmbedLinks","ReadMessageHistory"])if(!perms?.has(PermissionsBitField.Flags[flag]))throw Error("Missing feed permission");
   return channel;
 }
-const community=createCommunity({config,getChannel:getFeedChannel,botId:()=>client.user.id,links});
+async function discordChatMember(userId){
+  if(!guild||!client.isReady())return null;
+  const member=await guild.members.fetch({user:userId,force:true,cache:false});
+  if(!member||member.user.bot||member.isCommunicationDisabled())return null;
+  const channel=await getFeedChannel("chat");
+  if(!channel.permissionsFor(member)?.has([PermissionsBitField.Flags.ViewChannel,PermissionsBitField.Flags.SendMessages]))return null;
+  return {displayName:member.displayName,username:member.user.username};
+}
+function timedOut(member){
+  // Interactions can carry a raw API member rather than a cached GuildMember.
+  if(!member)return true;
+  return typeof member.isCommunicationDisabled==="function"?member.isCommunicationDisabled():
+    Boolean(member.communication_disabled_until&&Date.parse(member.communication_disabled_until)>Date.now());
+}
+const community=createCommunity({config,getChannel:getFeedChannel,botId:()=>client.user.id,links,discordMember:discordChatMember});
 const updateProjectBoard=createStatusBoard({config:{...config,statusChannelId:config.feedChannels.project},getChannel:()=>getFeedChannel("project"),status:()=>snapshots.get(),botId:()=>client.user.id,
   load:()=>loadBoardState(config.projectStateFile),save:next=>saveBoardState(config.projectStateFile,next),buildPayload:projectBoardPayload,matches:isProjectBoard});
 const milestoneUpdate = createMilestonePublisher({file:config.eventsFile,snapshots,getChannel:config.announcementChannelId?getAnnouncementChannel:undefined,getProjectChannel:config.feedChannels.project?()=>getFeedChannel("project"):undefined});
@@ -148,8 +162,8 @@ async function onInteraction(interaction) {
   if (interaction.isChatInputCommand()) {
     const name = interaction.commandName;
     if(name==="mcchat"){
-      const result=await community.enqueueChat({userId:interaction.user.id,guildId:interaction.guildId,channelId:interaction.channelId,text:interaction.options.getString("message",true).trim(),isBot:interaction.user.bot});
-      return reply({queued:"Queued for the SMP. Your linked account must be online, whitelisted and permitted to chat. Delivery is not yet confirmed.",link:"Link your Minecraft account with /link first.",invalid:"Use this command in the configured server-chat channel with a valid message.",busy:"Chat relay is busy or rate-limited; try again shortly."}[result]);
+      const result=await community.enqueueChat({userId:interaction.user.id,guildId:interaction.guildId,channelId:interaction.channelId,text:interaction.options.getString("message",true).trim(),isBot:interaction.user.bot,timedOut:timedOut(interaction.member)});
+      return reply({queued:"Queued for the SMP. Your linked account must be currently whitelisted, permitted and unmuted. Delivery is not yet confirmed.",link:"Link your Minecraft account with /link first.",invalid:"Use this command in the configured server-chat channel with a valid message.",busy:"Chat relay is busy or rate-limited; try again shortly."}[result]);
     }
     if(name==="maintenancecleanup"){
       if(!config.announcementChannelId||interaction.channelId!==config.announcementChannelId||!interaction.memberPermissions?.has(PermissionsBitField.Flags.Administrator))
@@ -315,7 +329,7 @@ client.on(Events.InteractionCreate, interaction => {
 });
 if(config.mirrorDiscordChat)client.on(Events.MessageCreate,message=>{
   if(message.author.bot||message.webhookId||message.system||message.guildId!==config.guildId||message.channelId!==config.feedChannels.chat||message.attachments.size||!message.content)return;
-  void community.enqueueChat({userId:message.author.id,guildId:message.guildId,channelId:message.channelId,text:message.content.trim()}).catch(()=>{});
+  void community.enqueueChat({userId:message.author.id,guildId:message.guildId,channelId:message.channelId,text:message.content.trim(),timedOut:timedOut(message.member)}).catch(()=>{});
 });
 client.once(Events.ClientReady, async () => {
   try {

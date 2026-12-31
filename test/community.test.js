@@ -15,7 +15,7 @@ const config={guildId,staffRoleId:staff,feedChannels:{chat,bug,death,achievement
 const permissions=PermissionsBitField.Flags;
 const log={error(){},info(){}};
 function harness(){
-  let clock=1700000000000,link={uuid,name:"Player"},counter=0,publicStaff=false;
+  let clock=1700000000000,link={uuid,name:"Player"},counter=0,publicStaff=false,member={displayName:"Test Discord",username:"testdiscord"};
   const sent=[],channels=new Map(),messages=new Map();
   for(const id of Object.values(config.feedChannels)){
     const c={id,guild:{id:guildId,roles:{everyone:{id:guildId},cache:new Map([[staff,{permissions:new PermissionsBitField(0n)}]])}},
@@ -28,8 +28,8 @@ function harness(){
     channels.set(id,c);
   }
   const links={get:id=>id===user?link:null};
-  const community=createCommunity({config,links,getChannel:kind=>channels.get(config.feedChannels[kind]),botId:()=>botId,now:()=>clock,log});
-  return {community,links,sent,channels,advance:ms=>clock+=ms,unlink:()=>link=null,openStaff:()=>publicStaff=true};
+  const community=createCommunity({config,links,getChannel:kind=>channels.get(config.feedChannels[kind]),botId:()=>botId,discordMember:async()=>member,now:()=>clock,log});
+  return {community,links,sent,channels,advance:ms=>clock+=ms,unlink:()=>link=null,openStaff:()=>publicStaff=true,setMember:value=>member=value};
 }
 const event=(kind,id=1,text="Test event")=>({kind,id:id.toString(16).padStart(32,"0"),player:"Player",text});
 test("event schema accepts only named feed types and bounded plain text",()=>{
@@ -73,11 +73,23 @@ test("chat uses exact linked UUID, channel and bounded expiry; revoked link drop
   assert.equal(await h.community.enqueueChat({...args,userId:staff}),"link");
   assert.equal(await h.community.enqueueChat(args),"queued");
   assert.equal(await h.community.enqueueChat(args),"busy");
-  assert.deepEqual(h.community.pollChat(),{kind:"message",uuid,text:"SGVsbG8="});
-  assert.deepEqual(h.community.pollChat(),{kind:"none"});
+  assert.deepEqual(await h.community.pollChat(),{kind:"message",uuid,text:"SGVsbG8="});
+  assert.deepEqual(await h.community.pollChat(),{kind:"none"});
   h.advance(8000);assert.equal(await h.community.enqueueChat(args),"queued");h.advance(30001);
-  assert.deepEqual(h.community.pollChat(),{kind:"none"});
-  assert.equal(await h.community.enqueueChat(args),"queued");h.unlink();assert.deepEqual(h.community.pollChat(),{kind:"none"});
+  assert.deepEqual(await h.community.pollChat(),{kind:"none"});
+  assert.equal(await h.community.enqueueChat(args),"queued");h.unlink();assert.deepEqual(await h.community.pollChat(),{kind:"none"});
+});
+test("schema 2 uses fresh trusted Discord member name; denies timeouts, departures and revoked membership",async()=>{
+  const h=harness();const args={userId:user,guildId,channelId:chat,text:"Hello"};
+  assert.equal(await h.community.enqueueChat({...args,timedOut:true}),"invalid");
+  assert.equal(await h.community.enqueueChat({...args,displayName:"Spoof"}),"queued");
+  h.setMember({displayName:"Renamed",username:"discorduser"});
+  assert.deepEqual(await h.community.pollChat(2),{kind:"message",uuid,text:"SGVsbG8=",display:Buffer.from("Renamed").toString("base64")});
+  h.advance(2001);assert.equal(await h.community.enqueueChat(args),"queued");
+  h.setMember(null);assert.deepEqual(await h.community.pollChat(2),{kind:"none"});
+  h.advance(2001);assert.equal(await h.community.enqueueChat(args),"queued");
+  h.setMember({displayName:"bad\nname",username:"discorduser"});
+  assert.deepEqual(await h.community.pollChat(2),{kind:"message",uuid,text:"SGVsbG8=",display:Buffer.from("discorduser").toString("base64")});
 });
 test("event rates are bounded independently",async()=>{
   const h=harness();for(let i=1;i<=8;i++)assert.equal((await h.community.receive(event("bug",i))).kind,"ok");
@@ -114,4 +126,8 @@ test("private HTTP community routes bind exact SMP IP and sign response; verific
   const nonce="f".repeat(32);
   assert.deepEqual(await post(poll,{},"127.0.0.1",secret,nonce),{status:200,body:{kind:"message",uuid,text:"SGVsbG8="},signed:true});
   assert.equal((await post(poll,{},"127.0.0.1",secret,nonce)).status,401);
+  assert.equal((await post(poll,{schema:3},"127.0.0.1",secret)).status,400);
+  h.advance(2001);
+  await h.community.enqueueChat({userId:user,guildId,channelId:chat,text:"Hello"});
+  assert.deepEqual(await post(poll,{schema:2},"127.0.0.1",secret),{status:200,body:{kind:"message",uuid,text:"SGVsbG8=",display:Buffer.from("Test Discord").toString("base64")},signed:true});
 });

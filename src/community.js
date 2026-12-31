@@ -6,7 +6,7 @@ const ID=/^[a-f0-9]{32}$/, UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const NO_MENTIONS={parse:[],repliedUser:false};
 const kinds={chat:"chat",death:"death",achievement:"achievement",bug:"bug",auction:"auction",alert:"alert",lifecycle:"console"};
 const titles={death:"Minecraft death",achievement:"Achievement unlocked",bug:"Beta bug report",auction:"Auction House update",alert:"Staff alert",lifecycle:"Server lifecycle"};
-const limits={chat:24,death:18,achievement:18,bug:8,auction:12,alert:12,lifecycle:4};
+const limits={chat:60,death:18,achievement:18,bug:8,auction:12,alert:12,lifecycle:4};
 export function validText(text,max=400){
   return typeof text==="string"&&text.trim()===text&&text.length>0&&text.length<=max&&!/[\p{Cc}\p{Cf}\u2028\u2029§]/u.test(text)&&!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(text);
 }
@@ -39,7 +39,7 @@ export function bugPermission(interaction,config){
     Boolean(interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild));
 }
 /** Bounded, ephemeral, signed transport; no raw chat logs or remote execution. */
-export function createCommunity({config,getChannel,botId,links,now=Date.now,log=console}){
+export function createCommunity({config,getChannel,botId,links,discordMember=async()=>null,now=Date.now,log=console}){
   const seen=new Map(),rates=new Map(),chatQueue=[],chatRate=new Map(),bugBusy=new Set();
   let sending=0,windowStart=0,total=0;
   function prune(){
@@ -63,29 +63,38 @@ export function createCommunity({config,getChannel,botId,links,now=Date.now,log=
       prune();
       if(seen.has(e.id))return {kind:"duplicate"};
       const bucket=rates.get(e.kind)??{count:0,until:now()+60000};
-      if(sending>=4||total>=60||bucket.count>=limits[e.kind]||seen.size>=2000)return {kind:"busy"};
+      if(sending>=4||total>=100||bucket.count>=limits[e.kind]||seen.size>=2000)return {kind:"busy"};
       bucket.count++;rates.set(e.kind,bucket);total++;seen.set(e.id,now()+120000);sending++;
       try{const c=await channel(target);await c.send(payload(e));return {kind:"ok"};}
       catch{log.error("Community feed delivery not confirmed: "+target);return {kind:"uncertain"};}
       finally{sending--;}
     },
-    async enqueueChat({userId,guildId,channelId,text,isBot=false}){
-      if(isBot||guildId!==config.guildId||!config.feedChannels.chat||channelId!==config.feedChannels.chat||!validText(text,240))return "invalid";
+    async enqueueChat({userId,guildId,channelId,text,isBot=false,timedOut=false}){
+      if(isBot||timedOut||guildId!==config.guildId||!config.feedChannels.chat||channelId!==config.feedChannels.chat||!validText(text,240))return "invalid";
       prune();const link=links?.get(userId);
       if(!link||!UUID.test(link.uuid))return "link";
       if(chatQueue.length>=32||chatRate.size>=1000||chatRate.has(userId))return "busy";
-      chatRate.set(userId,now()+8000);
+      chatRate.set(userId,now()+2000);
       chatQueue.push({userId,uuid:link.uuid.toLowerCase(),text,expires:now()+30000});
       return "queued";
     },
-    pollChat(){
+    async pollChat(schema=1){
       if(!config.feedChannels.chat)return {kind:"none"};
       prune();
-      while(chatQueue.length){
-        const m=chatQueue.shift(),latest=links?.get(m.userId);
-        if(latest?.uuid?.toLowerCase()===m.uuid)return {kind:"message",uuid:m.uuid,text:Buffer.from(m.text,"utf8").toString("base64")};
+      const m=chatQueue.shift();
+      if(!m||links?.get(m.userId)?.uuid?.toLowerCase()!==m.uuid)return {kind:"none"};
+      // Fetch fresh membership, timeout and channel permissions just before delivery.
+      // Bound the wait so a Discord outage cannot hold the signed HTTP request open.
+      let timer,member;
+      try{member=await Promise.race([discordMember(m.userId),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2500);})]);}
+      catch{return {kind:"none"};}finally{clearTimeout(timer);}
+      if(!member||m.expires<=now()||links?.get(m.userId)?.uuid?.toLowerCase()!==m.uuid)return {kind:"none"};
+      const response={kind:"message",uuid:m.uuid,text:Buffer.from(m.text,"utf8").toString("base64")};
+      if(schema===2){
+        const display=validText(member.displayName,48)?member.displayName:validText(member.username,48)?member.username:"Discord member";
+        response.display=Buffer.from(display,"utf8").toString("base64");
       }
-      return {kind:"none"};
+      return response;
     },
     async bugAction(interaction){
       const match=/^bug_(ack|resolve)_([a-f0-9]{32})$/.exec(interaction.customId??"");

@@ -61,6 +61,19 @@ public final class BridgeTests {
         check(chat.player().equals(id)&&chat.text().equals("hello 🎮"));
         reject(()->FeedProtocol.decode("{\"kind\":\"command\",\"text\":\"op player\"}"));
         reject(()->FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"Cg==\"}"));
+        var other=UUID.fromString("00000000-0000-4000-8000-000000000002");
+        check(PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id,other),true,true,true));
+        check(!PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id),true,true,true));
+        check(!PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id,other),false,true,true));
+        check(!PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id,other),true,false,true));
+        check(!PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id,other),true,true,false));
+        check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("Hello ").append(net.kyori.adventure.text.Component.text("world"))).equals("Hello world"));
+        check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("/gc private"))==null);
+        check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.translatable("chat.type.text"))==null);
+        check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("x".repeat(241)))==null);
+        var v2=FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"SGVsbG8=\",\"display\":\"VGVzdA==\"}");
+        check(v2.display().equals("Test")&&v2.text().equals("Hello"));
+        reject(()->FeedProtocol.decode("{\"kind\":\"message\",\"uuid\":\""+id+"\",\"text\":\"SGVsbG8=\",\"display\":\"Cg==\"}"));
         System.out.println("Bridge protocol and verification menu protocol tests passed.");
     }
 }
