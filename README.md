@@ -236,7 +236,7 @@ The existing data/maintenance.json file migrates from schema 1 automatically and
 A Discord administrator can use `/maintenancecleanup confirm:false` in the configured announcement channel to preview matches, then `/maintenancecleanup confirm:true` to remove them. This matches only the exact original bot-authored shutdown scheduled/canceled and maintenance started/ended messages, never the new marked live notice, other bot announcements, or human messages. It scans up to 500 recent messages and deletes at most 50 per invocation, with a time bound. If the command returns a continuation message ID, use the optional `before` parameter to scan further back. If any deletion fails, repeat the scan after checking permissions. Ordinary Discord message deletion is permanent; preview before confirming. No prior maintenance records are deleted automatically during migration.
 
 
-## Community feeds (bot 2.14.1, bridge 0.8.1)
+## Community feeds (bot 2.15.0, bridge 0.9.0)
 
 Update EloadoaBridge **on Eloadoa SMP Paper only**. Keep the old configuration and add the feeds block shown below. The verification backend can keep 0.6.0, and Velocity and EloadoaCore need no update. Existing private bot endpoint, signing keys and exact SMP allowed source IP are reused. Feed channel IDs in the bot .env are individually opt-in, distinct from review, status and announcements. The existing bot will start unchanged if no feed IDs are filled in.
 

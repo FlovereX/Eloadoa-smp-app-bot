@@ -1,5 +1,5 @@
 name: EloadoaBridge
-version: 0.8.1
+version: 0.9.0
 main: dev.eloadoa.bridge.EloadoaBridge
 api-version: '1.21'
 description: Signed private bridge for Eloadoa Discord status, project, guilds and identity linking.
