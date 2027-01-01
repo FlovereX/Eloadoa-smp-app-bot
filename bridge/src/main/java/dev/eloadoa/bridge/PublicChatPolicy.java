@@ -14,7 +14,7 @@ final class PublicChatPolicy {
     static String plain(Component component){
         StringBuilder out=new StringBuilder();
         if(!append(component,out,0,new int[]{0}))return null;
-        String text=out.toString();
+        String text=FeedProtocol.unjoined(out.toString());
         return FeedProtocol.safe(text,240)&&!text.startsWith("/")?text:null;
     }
     private static boolean append(Component component,StringBuilder out,int depth,int[] nodes){
