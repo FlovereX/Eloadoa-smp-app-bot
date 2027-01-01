@@ -12,7 +12,7 @@ import { createPresenceUpdater } from "./presence.js";
 import { createSnapshots, createLinks, startBridge } from "./bridge.js";
 import { createWaitAdmissions } from "./wait-admissions.js";
 import { createMaintenanceMonitor,createLegacyMaintenanceCleanup } from "./maintenance.js";
-import { createCommunity } from "./community.js";
+import { createCommunity, mirrorDiscordMessage } from "./community.js";
 import { createMilestonePublisher } from "./milestones.js";
 import { foremanLive, guildLive, projectBoardPayload,isProjectBoard } from "./live-ui.js";
 import { createStatusBoard, loadBoardState, saveBoardState } from "./status-board.js";
@@ -332,7 +332,7 @@ client.on(Events.InteractionCreate, interaction => {
 });
 if(config.mirrorDiscordChat)client.on(Events.MessageCreate,message=>{
   if(message.author.bot||message.webhookId||message.system||message.guildId!==config.guildId||message.channelId!==config.feedChannels.chat||message.attachments.size||!message.content)return;
-  void community.enqueueChat({userId:message.author.id,guildId:message.guildId,channelId:message.channelId,text:message.content.trim(),timedOut:timedOut(message.member)}).catch(()=>{});
+  void mirrorDiscordMessage(community,message,timedOut(message.member)).catch(()=>{});
 });
 client.once(Events.ClientReady, async () => {
   try {
@@ -386,6 +386,8 @@ client.on(Events.Error, () => console.error("Discord connection error."));
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
     stopping = true; clearTimeout(pollTimer); clearTimeout(statusTimer); clearTimeout(milestoneTimer); clearTimeout(maintenanceTimer); access?.close(); bridgeServer?.close();
+    // Chat the bridge already handed over; never let a slow Discord hold up the stop.
+    await Promise.race([community?.close(),new Promise(done=>setTimeout(done,3000).unref())]).catch(()=>{});
     await client.destroy();
   });
 }

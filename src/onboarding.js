@@ -1,4 +1,5 @@
-import { EmbedBuilder, escapeMarkdown } from "discord.js";
+import { EmbedBuilder } from "discord.js";
+import { escapeText } from "./text.js";
 export function reviewNotice(a){
   const accepted=a.status==="accepted";
   const embed=new EmbedBuilder().setColor(accepted?0x45bb78:0xd65b65)
@@ -6,7 +7,7 @@ export function reviewNotice(a){
     .setDescription(accepted?"Your application has been approved. Staff still need to verify your Minecraft ownership and confirm whitelist access before you can join.":"Your application was not accepted. Contact staff privately if you have questions.")
     .addFields({name:"Next steps",value:"Use /application in the Eloadoa Discord to check your current review status."})
     .setFooter({text:"Eloadoa Network · Review status only"});
-  if(!accepted&&a.denyReason)embed.addFields({name:"Reason",value:escapeMarkdown(String(a.denyReason).slice(0,500)).slice(0,1024)||"Not provided"});
+  if(!accepted&&a.denyReason)embed.addFields({name:"Reason",value:escapeText(String(a.denyReason).slice(0,500)).slice(0,1024)||"Not provided"});
   const time=Date.parse(a.reapplyAfter);
   if(!accepted&&Number.isFinite(time))embed.addFields({name:"Reapply after",value:`<t:${Math.floor(time/1000)}:F> (<t:${Math.floor(time/1000)}:R>)`});
   return {embeds:[embed],allowedMentions:{parse:[]}};

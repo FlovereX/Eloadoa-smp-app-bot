@@ -23,13 +23,12 @@ final class FeedRelay implements Listener,AutoCloseable {
     private final Request request;
     private final Set<String> worlds,enabled=new HashSet<>();
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.SECONDS,new ArrayBlockingQueue<>(24),r->{Thread t=new Thread(r,"EloadoaBridge-Feeds");t.setDaemon(true);return t;});
-    private final Map<String,Long> cooldowns=new HashMap<>();
+    private final FeedRate rates=new FeedRate(millis());
     private final ExecutorService pollWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"EloadoaBridge-ChatPoll");t.setDaemon(true);return t;});
     private final OfflineChatPermission offlinePermission;
     private final AtomicBoolean polling=new AtomicBoolean();
     private BukkitTask pollTask;
     private volatile boolean active=true;
-    private long rateWindow=System.nanoTime()/1_000_000L;private int rateCount;
     FeedRelay(EloadoaBridge plugin,Request request){
         this.plugin=plugin;this.request=request;
         worlds=Set.copyOf(plugin.getConfig().getStringList("feeds.worlds"));
@@ -68,7 +67,7 @@ final class FeedRelay implements Listener,AutoCloseable {
             }
             if(!PublicChatPolicy.publicAudience(online,viewers,console,known,visible))return;
             String body=PublicChatPolicy.plain(e.message());
-            if(body!=null&&rate("chat:"+sender.getUniqueId(),1500))submit("chat",sender.getName(),body,null);
+            if(body!=null&&rate("chat:"+sender.getUniqueId(),500))submit("chat",sender.getName(),body,null);
     }
     private void deliverDiscord(FeedProtocol.Chat chat,boolean offlineAllowed){
         if(!active||!Bukkit.hasWhitelist())return;
@@ -94,15 +93,13 @@ final class FeedRelay implements Listener,AutoCloseable {
         for(Player recipient:Bukkit.getOnlinePlayers())if(inWorld(recipient)&&recipient.canSee(author))recipient.sendMessage(value);
     }
     private boolean rate(String key,long delay){
-        long now=System.nanoTime()/1_000_000L;
-        cooldowns.entrySet().removeIf(e->e.getValue()<=now);
-        if(cooldowns.size()>=1000||cooldowns.containsKey(key))return false;
-        if(now-rateWindow>=60000){rateWindow=now;rateCount=0;}
-        if(rateCount>=100)return false;
-        rateCount++;cooldowns.put(key,now+delay);return true;
+        return rates.allow(key,delay,millis());
     }
+    private static long millis(){return System.nanoTime()/1_000_000L;}
     private boolean submit(String kind,String name,String value,java.util.function.Consumer<String> ack){
         if(!active||!enabled.contains(kind))return false;
+        // Keep places in the queue for bug reports and alerts.
+        if(kind.equals("chat")&&worker.getQueue().size()>=16)return false;
         final String body;
         try{body=FeedProtocol.event(kind,name,value);}catch(IllegalArgumentException ex){return false;}
         final long queuedAt=System.nanoTime();
@@ -135,7 +132,7 @@ final class FeedRelay implements Listener,AutoCloseable {
         }
         if(!(sender instanceof Player p)||!inWorld(p)){sender.sendMessage("This command is available in SMP survival worlds only.");return true;}
         boolean chat=command.equals("dchat");
-        String kind=chat?"chat":"bug",value=String.join(" ",args).strip();
+        String kind=chat?"chat":"bug",value=FeedProtocol.unjoined(String.join(" ",args)).strip();
         if(!enabled.contains(kind)){tell(p,"This community feed is disabled.");return true;}
         if(!FeedProtocol.safe(value,chat?240:400)||!chat&&value.length()<5){tell(p,chat?"Use /dchat <message> (up to 240 characters).":"Use /bug <description> (5–400 characters). Do not include secrets.");return true;}
         if(chat&&!canChat(p)){tell(p,"Network chat requires a whitelisted, permitted, unmuted online SMP account.");return true;}
@@ -221,5 +218,5 @@ final class FeedRelay implements Listener,AutoCloseable {
             finally{polling.set(false);}
         });}catch(RejectedExecutionException e){polling.set(false);}
     }
-    @Override public void close(){active=false;if(pollTask!=null)pollTask.cancel();worker.shutdownNow();pollWorker.shutdownNow();cooldowns.clear();}
+    @Override public void close(){active=false;if(pollTask!=null)pollTask.cancel();worker.shutdownNow();pollWorker.shutdownNow();rates.clear();}
 }

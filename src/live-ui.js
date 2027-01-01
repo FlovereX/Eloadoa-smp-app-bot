@@ -1,4 +1,5 @@
-import { EmbedBuilder, escapeMarkdown } from "discord.js";
+import { EmbedBuilder } from "discord.js";
+import { escapeText } from "./text.js";
 import { GREEN, PURPLE, NO_MENTIONS } from "./ui.js";
 const labels={"spruce-log":"Spruce Logs","spruce-plank":"Spruce Planks",stone:"Stone Bricks",chain:"Iron Chains",iron:"Iron Ingots",amethyst:"Amethyst Shards",lantern:"Lanterns"};
 const fmt=n=>n.toLocaleString("en-US");
@@ -23,7 +24,7 @@ export function guildLive(snapshot){
   if(snapshot?.guilds==null)return null;
   const list=snapshot.guilds;
   const embed=new EmbedBuilder().setTitle("Eloadoa Guild Leaderboard").setColor(PURPLE)
-    .setDescription(list.length?list.slice(0,10).map((g,i)=>"**"+(i+1)+". "+escapeMarkdown(g.name)+"**"+(g.tag?" ["+g.tag+"]":"")+"\nLevel "+g.level+" · "+fmt(g.xp)+" XP · "+g.members+" members").join("\n\n"):"No guilds have been established yet.")
+    .setDescription(list.length?list.slice(0,10).map((g,i)=>"**"+(i+1)+". "+escapeText(g.name)+"**"+(g.tag?" ["+g.tag+"]":"")+"\nLevel "+g.level+" · "+fmt(g.xp)+" XP · "+g.members+" members").join("\n\n"):"No guilds have been established yet.")
     .setFooter({text:list.length+" guilds · Sorted by XP"}).setTimestamp(new Date(snapshot.generatedAt));
   return {embeds:[embed],allowedMentions:NO_MENTIONS};
 }

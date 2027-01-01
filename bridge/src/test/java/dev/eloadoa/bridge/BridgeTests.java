@@ -52,6 +52,17 @@ public final class BridgeTests {
         reject(()->WaitWire.decode(invalid));reject(()->WaitWire.encode((byte)5,id));
         check(BridgeProtocol.snapshot(1,3,"null","null","null","[]").contains("\"waitAdmissions\":[]"));
         check(BridgeProtocol.snapshot(1,3,"null","null").contains("\"waitAdmissions\":null"));
+        // 200 chat lines a minute from 20 players, with a bug report and an alert in the middle of it.
+        FeedRate busy=new FeedRate(0);int relayed=0;boolean reports=true;
+        for(int i=0;i<200;i++){
+            if(busy.allow("chat:"+i%20,500,i*300L))relayed++;
+            if(i==150)reports=busy.allow("bug:x",120000,i*300L)&&busy.allow("console:alert",5000,i*300L);
+        }
+        check(relayed==200);check(reports);
+        FeedRate flood=new FeedRate(0);int accepted=0;for(int i=0;i<1000;i++)if(flood.allow("chat:"+i,500,1))accepted++;
+        check(accepted==FeedRate.CHAT_PER_MINUTE);check(flood.allow("bug:x",120000,1));check(!flood.allow("bug:x",120000,1));
+        check(flood.allow("chat:again",500,60001));
+        FeedRate one=new FeedRate(0);check(one.allow("chat:a",500,0));check(!one.allow("chat:a",500,499));check(one.allow("chat:a",500,500));
         check(FeedProtocol.safe("hello 🎮",240));
         check(!FeedProtocol.safe("hello\nworld",240));check(!FeedProtocol.safe("§csecret",240));check(!FeedProtocol.safe("x".repeat(241),240));
         check(FeedProtocol.event("bug","Player","Something broke").contains("\"kind\":\"bug\""));
@@ -68,6 +79,8 @@ public final class BridgeTests {
         check(!PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id,other),true,false,true));
         check(!PublicChatPolicy.publicAudience(Set.of(id,other),Set.of(id,other),true,true,false));
         check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("Hello ").append(net.kyori.adventure.text.Component.text("world"))).equals("Hello world"));
+        check("👨👩👧 hi".equals(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("👨\u200d👩\u200d👧 hi"))));
+        check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("hidden\u202etext"))==null);
         check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("/gc private"))==null);
         check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.translatable("chat.type.text"))==null);
         check(PublicChatPolicy.plain(net.kyori.adventure.text.Component.text("x".repeat(241)))==null);

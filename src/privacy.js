@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionsBitField, escapeMarkdown } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionsBitField } from "discord.js";
+import { escapeText } from "./text.js";
 import { privateReviewChannel, hasReviewPermission } from "./review.js";
 
 export const POLICY_ROOT = "https://github.com/FlovereX/Eloadoa-smp-app-bot/blob/main/";
@@ -38,7 +39,7 @@ export function myDataPayload(userId, links) {
   if (!links) embed.addFields({name:"Minecraft link",value:"Linking is not available in this bot session. Staff can check retained records."});
   else {
     const link=links.get(userId);
-    if (link) embed.addFields({name:"Minecraft name",value:escapeMarkdown(link.name),inline:true},{name:"Minecraft UUID",value:link.uuid},{name:"Linked on",value:"<t:"+Math.floor(link.linkedAt/1000)+":F>"});
+    if (link) embed.addFields({name:"Minecraft name",value:escapeText(link.name),inline:true},{name:"Minecraft UUID",value:link.uuid},{name:"Linked on",value:"<t:"+Math.floor(link.linkedAt/1000)+":F>"});
     else embed.addFields({name:"Minecraft link",value:"No active link. Use /link to create one."});
   }
   embed.addFields({name:"Your choices",value:"Use /unlink confirm:true to remove an active link. For application records, corrections or a broader data request, use /datarequest. We do not treat a typed Discord username on a website application as proof of identity."});
